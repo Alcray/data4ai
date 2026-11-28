@@ -16,6 +16,7 @@ import { lecture4Html } from "./generated/lecture-4";
 import { lecture5Html } from "./generated/lecture-5";
 import { lecture6Html } from "./generated/lecture-6";
 import { lecture8Html } from "./generated/lecture-8";
+import { lecture11Html } from "./generated/lecture-11";
 import { lecture10Html } from "./generated/lecture-10";
 import { lecture9Html } from "./generated/lecture-9";
 import { lecture7Html } from "./generated/lecture-7";
@@ -29,6 +30,7 @@ const lecture4Name = "Lecture 4: Document extraction, quality filtering, and cor
 const lecture5Name = "Lecture 5: Corpus integrity—deduplication, contamination, and privacy";
 const lecture6Name = "Lecture 6: Tokenization and sequence construction";
 const lecture8Name = "Lecture 7.5: Robot learning and vision-language-action models";
+const lecture11Name = "Lecture 10: Preference alignment";
 const lecture10Name = "Lecture 9: CPT and SFT";
 const lecture9Name = "Lecture 8: Evaluation from perplexity to real tasks";
 const lecture7Name = "Lecture 7: Data mixtures, multilingual exposure, and scaling";
@@ -52,6 +54,7 @@ const lecturePages = [
   { name: lecture8Name, html: lecture8Html },
   { name: lecture9Name, html: lecture9Html },
   { name: lecture10Name, html: lecture10Html },
+  { name: lecture11Name, html: lecture11Html },
 ] as const;
 
 const lecturePhases = [
@@ -69,7 +72,7 @@ const lecturePhases = [
     ],
   },
   { name: "Robotics", range: "07.5", families: [{ name: null, lectures: lecturePages.slice(8, 9) }] },
-  { name: "Post-training", range: "08–09", families: [{ name: "Evaluation and adaptation", lectures: lecturePages.slice(9, 11) }] },
+  { name: "Post-training", range: "08–10", families: [{ name: "Evaluation and adaptation", lectures: lecturePages.slice(9, 12) }] },
 ] as const;
 
 type LectureName = (typeof lecturePages)[number]["name"];
@@ -112,7 +115,7 @@ export default function Home() {
   const startsInLecture2Presentation = lecture2PresentationRequested();
   const startsInLecture3Presentation = lecture3PresentationRequested();
   const requestedFutureLecture = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("lecture") : null;
-  const startsInLecture4 = requestedFutureLecture === "9" || requestedFutureLecture === "9.1" || requestedFutureLecture === "8" || requestedFutureLecture === "7.5" || requestedFutureLecture === "4" || requestedFutureLecture === "5" || requestedFutureLecture === "6" || requestedFutureLecture === "7";
+  const startsInLecture4 = requestedFutureLecture === "10" || requestedFutureLecture === "9" || requestedFutureLecture === "9.1" || requestedFutureLecture === "8" || requestedFutureLecture === "7.5" || requestedFutureLecture === "4" || requestedFutureLecture === "5" || requestedFutureLecture === "6" || requestedFutureLecture === "7";
   const [lecture4Presenting, setLecture4Presenting] = useState(
     startsInLecture4 && new URLSearchParams(window.location.search).get("mode") === "presentation",
   );
@@ -125,7 +128,7 @@ export default function Home() {
         ? "Lecture 2: Data and capabilities"
         : startsInLecture3Presentation
           ? "Lecture 3: Corpus design, acquisition, and provenance"
-        : startsInLecture4 ? ((requestedFutureLecture === "9" || requestedFutureLecture === "9.1") ? lecture10Name : requestedFutureLecture === "8" ? lecture9Name : requestedFutureLecture === "7.5" ? lecture8Name : requestedFutureLecture === "7" ? lecture7Name : requestedFutureLecture === "6" ? lecture6Name : requestedFutureLecture === "5" ? lecture5Name : lecture4Name) : "Home",
+        : startsInLecture4 ? (requestedFutureLecture === "10" ? lecture11Name : (requestedFutureLecture === "9" || requestedFutureLecture === "9.1") ? lecture10Name : requestedFutureLecture === "8" ? lecture9Name : requestedFutureLecture === "7.5" ? lecture8Name : requestedFutureLecture === "7" ? lecture7Name : requestedFutureLecture === "6" ? lecture6Name : requestedFutureLecture === "5" ? lecture5Name : lecture4Name) : "Home",
   );
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -143,11 +146,11 @@ export default function Home() {
   const lecture4Ref = useRef<HTMLElement>(null);
   const activeLecture = lecturePages.find((lecture) => lecture.name === active);
   const activeIsLecture4 = active === lecture4Name;
-  const activeIsFutureLecture = active === lecture10Name || active === lecture9Name || activeIsLecture4 || active === lecture5Name || active === lecture6Name || active === lecture7Name || active === lecture8Name;
-  const activeFutureLectureNumber = active === lecture10Name ? 10 : active === lecture9Name ? 9 : active === lecture8Name ? 8 : active === lecture7Name ? 7 : active === lecture6Name ? 6 : active === lecture5Name ? 5 : 4;
+  const activeIsFutureLecture = active === lecture11Name || active === lecture10Name || active === lecture9Name || activeIsLecture4 || active === lecture5Name || active === lecture6Name || active === lecture7Name || active === lecture8Name;
+  const activeFutureLectureNumber = active === lecture11Name ? 11 : active === lecture10Name ? 10 : active === lecture9Name ? 9 : active === lecture8Name ? 8 : active === lecture7Name ? 7 : active === lecture6Name ? 6 : active === lecture5Name ? 5 : 4;
 
   useEffect(() => {
-    if ((!activeIsLecture4 && active !== lecture10Name) || lecture4Presenting) return;
+    if ((!activeIsLecture4 && active !== lecture10Name && active !== lecture11Name) || lecture4Presenting) return;
     let cancelled = false;
     let frame = 0;
     let highlighted: HTMLElement[] = [];
@@ -200,11 +203,11 @@ export default function Home() {
     setLecture2Presentation(false);
     setLecture3Presentation(false);
     setLecture1Presentation(false);
-    if (item === lecture10Name || item === lecture9Name || item === lecture8Name || item === lecture4Name || item === lecture5Name || item === lecture6Name || item === lecture7Name || activeIsFutureLecture) {
+    if (item === lecture11Name || item === lecture10Name || item === lecture9Name || item === lecture8Name || item === lecture4Name || item === lecture5Name || item === lecture6Name || item === lecture7Name || activeIsFutureLecture) {
       const url = new URL(window.location.href);
       url.hash = "";
       url.searchParams.delete(returnSlideParam);
-      if (item === lecture10Name || item === lecture9Name || item === lecture8Name || item === lecture4Name || item === lecture5Name || item === lecture6Name || item === lecture7Name) url.searchParams.set("lecture", item === lecture10Name ? "9" : item === lecture9Name ? "8" : item === lecture8Name ? "7.5" : item === lecture7Name ? "7" : item === lecture6Name ? "6" : item === lecture5Name ? "5" : "4");
+      if (item === lecture11Name || item === lecture10Name || item === lecture9Name || item === lecture8Name || item === lecture4Name || item === lecture5Name || item === lecture6Name || item === lecture7Name) url.searchParams.set("lecture", item === lecture11Name ? "10" : item === lecture10Name ? "9" : item === lecture9Name ? "8" : item === lecture8Name ? "7.5" : item === lecture7Name ? "7" : item === lecture6Name ? "6" : item === lecture5Name ? "5" : "4");
       else url.searchParams.delete("lecture");
       window.history.replaceState({}, "", url);
     }
@@ -259,7 +262,7 @@ export default function Home() {
   function setLecture4Presentation(presenting: boolean) {
     setLecture4Presenting(presenting);
     const url = new URL(window.location.href);
-    url.searchParams.set("lecture", String(activeFutureLectureNumber === 10 ? 9 : activeFutureLectureNumber === 9 ? 8 : activeFutureLectureNumber === 8 ? 7.5 : activeFutureLectureNumber));
+    url.searchParams.set("lecture", String(activeFutureLectureNumber === 11 ? 10 : activeFutureLectureNumber === 10 ? 9 : activeFutureLectureNumber === 9 ? 8 : activeFutureLectureNumber === 8 ? 7.5 : activeFutureLectureNumber));
     if (presenting) {
       url.searchParams.set("mode", "presentation");
       const position = returnSlidePosition(url) ?? readSlidePosition(activeFutureLectureNumber);

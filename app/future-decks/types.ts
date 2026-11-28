@@ -17,6 +17,7 @@ export type SlideSpec = {
   /** Plain-language interpretation displayed beside the formula. */
   formulaExplanation?: string;
   code?: string;
+  context?: string[];
   specimens?: { label: string; text: string }[];
   image?: { src: string; alt: string; caption?: string };
   prompt?: string;

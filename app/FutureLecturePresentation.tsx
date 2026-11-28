@@ -105,6 +105,7 @@ function Content({ slide, lectureNumber }: { slide: SlideSpec; lectureNumber: nu
 }
 
 export default function FutureLecturePresentation({ lectureNumber, onExit }: { lectureNumber: number; onExit: () => void }) {
+  if (lectureNumber === 11) return <AdaptationPresentation lectureNumber={11} onExit={onExit} />;
   if (lectureNumber === 10) return <AdaptationPresentation lectureNumber={10} onExit={onExit} />;
   if (lectureNumber === 9) return <EvaluationPresentation lectureNumber={9} onExit={onExit} />;
   if (lectureNumber === 8) return <RoboticsPresentation lectureNumber={8} onExit={onExit} />;

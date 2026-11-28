@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Slide } from "@revealjs/react";
 import Presentation from "./Lecture1Presentation";
+import lecture11 from "./future-decks/lecture-11";
+import { lecture11Html } from "./generated/lecture-11";
 import lecture10 from "./future-decks/lecture-10";
 import { lecture10Html } from "./generated/lecture-10";
 import type { LectureDeck, SlideSpec } from "./future-decks/types";
@@ -8,7 +10,7 @@ import { parseSlidePosition, setReturnSlidePosition } from "./lecture-navigation
 import "./FutureLecturePresentation.css";
 import "./AdaptationPresentation.css";
 
-const decks: Record<number, LectureDeck> = { 10: lecture10 };
+const decks: Record<number, LectureDeck> = { 10: lecture10, 11: lecture11 };
 
 function Question({ slide }: { slide: SlideSpec }) {
   const [revealed, setRevealed] = useState(false);
@@ -29,7 +31,7 @@ function Points({ items = [] }: { items?: string[] }) {
   )}</ol>;
 }
 
-const formulaChapters: Record<number, string> = { 10: lecture10Html };
+const formulaChapters: Record<number, string> = { 10: lecture10Html, 11: lecture11Html };
 const formulaDocuments = new Map<number, Document>();
 
 function chapterFormulas(lectureNumber: number, anchor: string) {
@@ -80,6 +82,7 @@ function Content({ slide, lectureNumber }: { slide: SlideSpec; lectureNumber: nu
     }
     case "code": return <div className="future-code-layout"><pre><code>{slide.code}</code></pre><Points items={slide.items} /></div>;
     case "specimen": return <div className="future-specimen-layout">
+      {slide.context?.map(line => <p key={line}>{line}</p>)}
       <div className={`future-specimens${slide.specimens?.length === 3 ? " future-specimens-three" : ""}`}>{slide.specimens?.map((specimen, index) =>
         <figure key={index}><figcaption>{specimen.label}</figcaption><pre><code>{specimen.text}</code></pre></figure>
       )}</div><Points items={slide.items} />
@@ -104,9 +107,9 @@ function Content({ slide, lectureNumber }: { slide: SlideSpec; lectureNumber: nu
 export default function AdaptationPresentation({ lectureNumber, onExit }: { lectureNumber: number; onExit: () => void }) {
   const deck = decks[lectureNumber];
   if (!deck) return null;
-  const isDraft = deck.number > 10;
+  const isDraft = deck.number > 11;
   const displayNumber = deck.number === 17 ? "9.1" : deck.number === 8 ? "7.5" : deck.number >= 9 ? deck.number - 1 : deck.number;
-  const openText = (deck.number === 4 || deck.number === 10 || deck.number === 17) ? (anchor: string, slideHash: string) => {
+  const openText = (deck.number === 4 || deck.number === 10 || deck.number === 11 || deck.number === 17) ? (anchor: string, slideHash: string) => {
     const url = new URL(window.location.href);
     url.searchParams.set("lecture", String(displayNumber));
     url.searchParams.delete("mode");
@@ -123,9 +126,9 @@ export default function AdaptationPresentation({ lectureNumber, onExit }: { lect
   const slideContent = <>
     <Slide className="lecture-presentation-slide lp-title-slide future-slide" data-text-anchor={deck.textAnchor} notes={`Lecture ${displayNumber}: ${deck.title}. The chapter contains the full explanations and references. Use the presentation to discuss its examples and figures.`}>
       <div className="lp-title-shell future-title">
-        <p className="lp-kicker">DATA FOR AI · LECTURE {displayNumber}{deck.number !== 8 && deck.number !== 17 && deck.number !== 10 && " OF 15"}{isDraft && " · DRAFT"}</p>
+        <p className="lp-kicker">DATA FOR AI · LECTURE {displayNumber}{deck.number !== 8 && deck.number !== 17 && deck.number !== 10 && deck.number !== 11 && " OF 15"}{isDraft && " · DRAFT"}</p>
         <h1>{deck.title}</h1>
-        {deck.number !== 10 && <p className="lp-title-hint">→ arrows to navigate · O overview · S speaker view · F full screen · Q exit</p>}
+        {deck.number !== 10 && deck.number !== 11 && <p className="lp-title-hint">→ arrows to navigate · O overview · S speaker view · F full screen · Q exit</p>}
       </div>
     </Slide>
     {deck.slides.flatMap((slide, index) => {
@@ -156,5 +159,5 @@ export default function AdaptationPresentation({ lectureNumber, onExit }: { lect
       ];
     })}
   </>;
-  return <Presentation key={lectureNumber} lectureNumber={lectureNumber} onExit={onExit} onGoToText={openText} rememberPosition={deck.number === 4 || deck.number === 10 || deck.number === 17} slideContent={slideContent} scrollActivationWidth={parts.length > 0 || deck.number === 10 || deck.number === 17 ? 0 : undefined} />;
+  return <Presentation key={lectureNumber} lectureNumber={lectureNumber} onExit={onExit} onGoToText={openText} rememberPosition={deck.number === 4 || deck.number === 10 || deck.number === 11 || deck.number === 17} slideContent={slideContent} scrollActivationWidth={parts.length > 0 || deck.number === 10 || deck.number === 11 || deck.number === 17 ? 0 : undefined} />;
 }

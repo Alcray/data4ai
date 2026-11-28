@@ -34,3 +34,5 @@ The published course material begins with the architectural background and then 
 **Lecture 8: Evaluation from perplexity to real tasks.** Versioned evaluation protocols; likelihood, perplexity, and bits per byte; task checks, calibration, abstention, pass at k, majority voting, inference costs, paired comparisons, and family-level uncertainty.
 
 **Lecture 9: Continued pretraining, SFT, and instruction data.** Domain adaptation and replay; instruction demonstrations and response-only loss; chat templates and tool-result masking; LoRA and measured adaptation–retention trade-offs.
+
+**Lecture 10: Preference data, reward models, and alignment.** Turn competing assistant responses into a defensible preference dataset. Derive pairwise reward learning, KL-regularized policy optimization, and DPO; distinguish rejection sampling from parameter updates; inspect annotator, position, and length effects; and investigate what happens when the optimized reward stops tracking the intended behavior.

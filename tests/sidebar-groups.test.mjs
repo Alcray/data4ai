@@ -7,7 +7,7 @@ const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
 const phaseSource = page.match(/const lecturePhases = \[[\s\S]*?\] as const;/)?.[0];
 assert.ok(phaseSource, "Lecture phase configuration must be present");
 const { outputText } = ts.transpileModule(
-  "const lecturePages = Array.from({length: 8}, (_, number) => ({number}));\n" +
+  "const lecturePages = Array.from({length: 12}, (_, number) => ({number}));\n" +
   phaseSource + "\nexport default lecturePhases;",
   { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } },
 );
@@ -24,9 +24,9 @@ test("Pretraining sidebar separates corpus engineering from pretraining at scale
 
 test("Published navigation keeps each released lecture once and excludes drafts", () => {
   const lectures = phases.flatMap(phase => phase.families.flatMap(family => family.lectures.map(lecture => lecture.number)));
-  assert.deepEqual(lectures, [1, 2, 3, 4, 5, 6, 7]);
-  assert.doesNotMatch(page, /generated\/lecture-(?:[8-9]|1[0-6])/);
-  assert.doesNotMatch(page, /Lecture (?:[8-9]|1[0-6])(?: \(draft\))?:/);
+  assert.deepEqual(lectures, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.doesNotMatch(page, /generated\/lecture-(?:1[2-9]|[2-9]\d)/);
+  assert.doesNotMatch(page, /Lecture (?:1[1-9]|[2-9]\d)(?: \(draft\))?:/);
 });
 
 test("Family labels retain accessible groups and active-state brackets", () => {
