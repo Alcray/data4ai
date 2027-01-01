@@ -7,8 +7,9 @@ const readingClubSchedule = [
     theme: "Architecture",
     presenter: "Armen Vahanyan",
     foundation: {
-      date: "12 September",
-      dateTime: "2026-09-12",
+      date: "19 September",
+      dateTime: "2026-09-19",
+      previousDates: [{ date: "12 September", dateTime: "2026-09-12" }],
       title: "Attention Is All You Need",
       authors: "Vaswani et al., 2017",
       href: "https://papers.neurips.cc/paper/7181-attention-is-all-you-need.pdf",
@@ -16,6 +17,7 @@ const readingClubSchedule = [
     frontier: {
       date: "24 October",
       dateTime: "2026-10-24",
+      previousDates: [],
       title: "Gated Attention for Large Language Models",
       authors: "Qiu et al., NeurIPS 2025",
       href: "https://proceedings.neurips.cc/paper_files/paper/2025/hash/904e89bb4e632e75fb47f093b620b257-Abstract-Conference.html",
@@ -27,6 +29,7 @@ const readingClubSchedule = [
     foundation: {
       date: "19 September",
       dateTime: "2026-09-19",
+      previousDates: [],
       title: "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
       authors: "Devlin et al., NAACL 2019",
       href: "https://aclanthology.org/N19-1423/",
@@ -34,6 +37,7 @@ const readingClubSchedule = [
     frontier: {
       date: "31 October",
       dateTime: "2026-10-31",
+      previousDates: [],
       title: "Large Language Diffusion Models (LLaDA)",
       authors: "Nie et al., NeurIPS 2025",
       href: "https://arxiv.org/abs/2502.09992",
@@ -43,8 +47,9 @@ const readingClubSchedule = [
     theme: "Training data and compute",
     presenter: "Anastasia Vorobyeva",
     foundation: {
-      date: "26 September",
-      dateTime: "2026-09-26",
+      date: "3 October",
+      dateTime: "2026-10-03",
+      previousDates: [{ date: "26 September", dateTime: "2026-09-26" }],
       title: "Training Compute-Optimal Large Language Models (Chinchilla)",
       authors: "Hoffmann et al., 2022",
       href: "https://arxiv.org/abs/2203.15556",
@@ -52,6 +57,7 @@ const readingClubSchedule = [
     frontier: {
       date: "7 November",
       dateTime: "2026-11-07",
+      previousDates: [],
       title: "FineWeb2: One Pipeline to Scale Them All",
       authors: "Penedo et al., COLM 2025",
       href: "https://openreview.net/forum?id=jnRBe6zatP",
@@ -61,8 +67,9 @@ const readingClubSchedule = [
     theme: "Retrieval and evidence",
     presenter: "Vladimir Avanyan",
     foundation: {
-      date: "3 October",
-      dateTime: "2026-10-03",
+      date: "10 October",
+      dateTime: "2026-10-10",
+      previousDates: [{ date: "3 October", dateTime: "2026-10-03" }],
       title: "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
       authors: "Lewis et al., 2020",
       href: "https://papers.neurips.cc/paper/2020/hash/6b493230205f780e1bc26945df7481e5-Abstract.html",
@@ -70,6 +77,7 @@ const readingClubSchedule = [
     frontier: {
       date: "14 November",
       dateTime: "2026-11-14",
+      previousDates: [],
       title: "Synthesizing Scientific Literature with Retrieval-Augmented Language Models",
       authors: "Asai et al., Nature 2026",
       href: "https://www.nature.com/articles/s41586-025-10072-4",
@@ -81,6 +89,7 @@ const readingClubSchedule = [
     foundation: {
       date: "10 October",
       dateTime: "2026-10-10",
+      previousDates: [],
       title: "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
       authors: "Wei et al., 2022",
       href: "https://arxiv.org/abs/2201.11903",
@@ -88,6 +97,7 @@ const readingClubSchedule = [
     frontier: {
       date: "21 November",
       dateTime: "2026-11-21",
+      previousDates: [],
       title: "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning",
       authors: "DeepSeek-AI, 2025",
       href: "https://arxiv.org/abs/2501.12948",
@@ -99,6 +109,7 @@ const readingClubSchedule = [
     foundation: {
       date: "17 October",
       dateTime: "2026-10-17",
+      previousDates: [],
       title: "Beyond Accuracy: Behavioral Testing of NLP Models with CheckList",
       authors: "Ribeiro et al., ACL 2020",
       href: "https://aclanthology.org/2020.acl-main.442/",
@@ -106,6 +117,7 @@ const readingClubSchedule = [
     frontier: {
       date: "28 November",
       dateTime: "2026-11-28",
+      previousDates: [],
       title: "LLMs Get Lost in Multi-Turn Conversation",
       authors: "Laban et al., ICLR 2026; first preprint 2025",
       href: "https://openreview.net/forum?id=VKGTGGcwl6",
@@ -113,24 +125,48 @@ const readingClubSchedule = [
   },
 ] as const;
 
+function ReadingClubDate({
+  date,
+  dateTime,
+  previousDates,
+}: {
+  date: string;
+  dateTime: string;
+  previousDates: readonly { date: string; dateTime: string }[];
+}) {
+  return (
+    <div className="reading-club-date-line">
+      {previousDates.map((previousDate) => (
+        <span className="reading-club-date-step" key={previousDate.dateTime}>
+          <del>
+            <time dateTime={previousDate.dateTime}>{previousDate.date}</time>
+          </del>
+          <span className="reading-club-date-arrow" aria-hidden="true">→</span>
+        </span>
+      ))}
+      <time dateTime={dateTime}>{date}</time>
+    </div>
+  );
+}
+
 const assignments = [
   {
     id: "A0",
     lectures: "Before L1",
-    title: "Baseline and research contract",
-    output: "Reproduce one checkpoint evaluation; create the repository, run manifest, and contribution rules.",
+    title: "Transformer readiness and research contract",
+    output: "Validate a minimal decoder-only model with masking and tiny-data overfit; reproduce one checkpoint evaluation and create the run manifest.",
   },
   {
     id: "A1",
     lectures: "L1–2",
-    title: "Language-model core",
-    output: "Implement and test the tokenizer boundary, Transformer, optimizer, generation, and tiny-data overfit.",
+    title: "Data and capability contract",
+    output: "Reconstruct one model lineage; map one pretraining source, one post-training source, one benchmark, and the strongest non-LLM baseline.",
   },
   {
     id: "A2",
     lectures: "L3–5",
-    title: "Armenian corpus factory",
-    output: "Build source manifests, extraction, language/variety labels, filtering, deduplication, and contamination audits.",
+    title: "Corpus factory",
+    output: "Build source manifests, extraction, language or domain labels, filtering, deduplication, and contamination audits for the selected project corpus.",
   },
   {
     id: "A3",
@@ -141,26 +177,26 @@ const assignments = [
   {
     id: "A4",
     lectures: "L8",
-    title: "Systems qualification",
-    output: "Profile distributed training, verify checkpoint recovery, and pass a 24-hour fault-injection rehearsal.",
+    title: "Nemotron-100M systems qualification",
+    output: "Run a Nemotron-inspired data-prep, pretraining, checkpoint-recovery, and small SFT track; report the measured model size, data lineage, resource profile, and promotion decision.",
   },
   {
     id: "A5",
     lectures: "After L8",
-    title: "Cohort pretraining run",
-    output: "Freeze data, tokenizer, architecture, and acceptance gates; operate one shared 0.8–1.1B run in monitored shifts.",
+    title: "Pretraining promotion decision",
+    output: "Freeze data, tokenizer, architecture, and acceptance gates; decide whether the evidence and compute budget justify a larger team run.",
   },
   {
     id: "A6",
     lectures: "L9–10",
     title: "Evaluation, CPT, and SFT",
-    output: "Freeze Armenian and retention suites; compare base, CPT, SFT, and CPT→SFT checkpoints.",
+    output: "Freeze target-task and retention suites; compare base, CPT, SFT, and CPT→SFT checkpoints.",
   },
   {
     id: "A7",
     lectures: "L11–13",
     title: "Preference and RLVR stage",
-    output: "Audit preference pairs, train one direct-preference branch, and build one verifiable Armenian task environment.",
+    output: "Audit preference pairs, train one direct-preference branch, and build one verifiable task environment.",
   },
   {
     id: "A8",
@@ -182,8 +218,11 @@ export function ReadingClubPage() {
       <h2>Paper schedule <small>Fall 2026</small></h2>
       <p>
         The first round establishes the foundations. The second round returns to the same themes
-        through newer work from the research frontier. Presenter assignments will be added after
-        preference registration.
+        through newer work from the research frontier.
+      </p>
+      <p className="reading-club-schedule-note">
+        The first two presentations took place on 19 September. There is no meeting on 26
+        September. Crossed-out dates show rescheduled presentations.
       </p>
 
       <div className="reading-club-table-wrap">
@@ -211,7 +250,11 @@ export function ReadingClubPage() {
                 </th>
                 {[block.foundation, block.frontier].map((paper) => (
                   <td key={paper.title}>
-                    <time dateTime={paper.dateTime}>{paper.date}</time>
+                    <ReadingClubDate
+                      date={paper.date}
+                      dateTime={paper.dateTime}
+                      previousDates={paper.previousDates}
+                    />
                     <a href={paper.href} rel="noreferrer" target="_blank">
                       <em>{paper.title}</em>
                     </a>
@@ -344,14 +387,161 @@ function ComputePlanner() {
   );
 }
 
-export function ProjectsPage() {
+export function KarginBenchPage() {
+  return (
+    <article className="main-content lecture-content course-section-page">
+      <h1>KarginBench</h1>
+
+      <p>
+        Your goal is to design, build, validate, and evaluate a benchmark that measures how well
+        language models understand culturally recognizable expressions from <em>Կարգին
+        հաղորդում</em>.
+      </p>
+
+      <p>The benchmark should investigate at least two capabilities:</p>
+
+      <ol>
+        <li>
+          <strong>Recognition / recall</strong> — whether a model can recognize or complete a
+          familiar expression from an appropriate cue.
+        </li>
+        <li>
+          <strong>Contextual use</strong> — whether a model can appropriately use such an
+          expression in a new situation that was not taken directly from the original material.
+        </li>
+      </ol>
+
+      <p>You are responsible for deciding the benchmark methodology.</p>
+
+      <p>This includes decisions about:</p>
+
+      <ul>
+        <li>benchmark structure;</li>
+        <li>data representation;</li>
+        <li>source selection and provenance;</li>
+        <li>annotation guidelines;</li>
+        <li>handling of spelling, wording, and transliteration variants;</li>
+        <li>treatment of ambiguous or multiple valid answers;</li>
+        <li>quality-control procedures;</li>
+        <li>division of work among team members;</li>
+        <li>evaluation metrics;</li>
+        <li>automatic versus human evaluation;</li>
+        <li>benchmark splits;</li>
+        <li>model selection;</li>
+        <li>error analysis.</li>
+      </ul>
+
+      <h2>Requirements</h2>
+
+      <p>The final benchmark must:</p>
+
+      <ul>
+        <li>use only material permitted for the project;</li>
+        <li>provide traceable provenance for source-dependent items;</li>
+        <li>distinguish source-derived material from newly created test situations;</li>
+        <li>include a documented quality-control procedure;</li>
+        <li>prevent obvious leakage between evaluation subsets;</li>
+        <li>include an evaluation procedure that can be reproduced;</li>
+        <li>evaluate multiple language models;</li>
+        <li>report the limitations of the benchmark;</li>
+        <li>preserve information about individual authorship and review of benchmark items.</li>
+      </ul>
+
+      <p>The team must justify important methodological choices rather than simply state them.</p>
+
+      <h2>Individual responsibility</h2>
+
+      <p>
+        The work must be divided into substantial and approximately equal individual
+        contributions.
+      </p>
+
+      <p>
+        Each team member must have clearly attributable responsibilities and evidence of their
+        work.
+      </p>
+
+      <p>
+        The division does not need to be identical for every student. For example, technical
+        benchmark engineering may be an appropriate substantial contribution for a student who
+        does not speak Armenian.
+      </p>
+
+      <p>
+        Each student will individually defend their contribution and demonstrate understanding
+        of the relevant methodological decisions.
+      </p>
+
+      <h2>Final deliverables</h2>
+
+      <p>The group should submit:</p>
+
+      <ul>
+        <li>the benchmark dataset;</li>
+        <li>annotation and data-collection guidelines;</li>
+        <li>provenance information;</li>
+        <li>quality-control and review records;</li>
+        <li>evaluation code;</li>
+        <li>outputs from evaluated models;</li>
+        <li>quantitative results;</li>
+        <li>qualitative error analysis;</li>
+        <li>documentation describing methodology and limitations;</li>
+        <li>a contribution statement identifying each student&apos;s work.</li>
+      </ul>
+
+      <h2>Evaluation</h2>
+
+      <p>The project will be assessed primarily on:</p>
+
+      <ul>
+        <li>benchmark validity;</li>
+        <li>data and annotation quality;</li>
+        <li>methodological reasoning;</li>
+        <li>reproducibility;</li>
+        <li>quality of evaluation;</li>
+        <li>handling of ambiguity and failure cases;</li>
+        <li>quality of individual contributions;</li>
+        <li>ability to defend methodological decisions.</li>
+      </ul>
+
+      <p>Dataset size alone is not a measure of project quality.</p>
+    </article>
+  );
+}
+
+export function ProjectsPage({
+  onOpenKarginBench,
+}: {
+  onOpenKarginBench: () => void;
+}) {
   return (
     <article className="main-content lecture-content course-section-page">
       <h1>Projects</h1>
       <p>
-        The project portfolio combines a detailed cohort proposal with early-stage ideas that
-        could become future course projects.
+        The project portfolio centers on KarginBench, the course capstone, alongside a systems
+        reproducibility track and early-stage ideas that teams may develop further.
       </p>
+
+      <h2>Capstone project</h2>
+      <div className="assignment-sequence">
+        <section>
+          <span>Capstone</span>
+          <div>
+            <small>Armenian cultural-language evaluation</small>
+            <button
+              className="project-page-button"
+              type="button"
+              onClick={onOpenKarginBench}
+            >
+              KarginBench
+            </button>
+            <p>
+              Design, build, validate, and evaluate a reproducible benchmark for recognition,
+              recall, and contextual use of culturally recognizable expressions.
+            </p>
+          </div>
+        </section>
+      </div>
 
       <h2>Project ideas</h2>
       <p>
@@ -359,6 +549,33 @@ export function ProjectsPage() {
         and infrastructure still need to be defined before they become assignments.
       </p>
       <div className="assignment-sequence">
+        <section>
+          <span>Track</span>
+          <div>
+            <small>Nemotron systems reproducibility</small>
+            <strong>Nemotron-100M mini-pipeline</strong>
+            <p>
+              Reproduce the shape of NVIDIA’s open Nemotron workflow at a course-sized scale:
+              inspect and prepare a pinned data slice, train a dense decoder-only model of
+              roughly 100M parameters with NVIDIA NeMo/Megatron-style interfaces, recover from
+              a complete checkpoint, and compare a small supervised fine-tuning branch. Use
+              <a href="https://github.com/NVIDIA-NeMo/Nemotron"> NVIDIA’s Nemotron recipes</a>
+              and <a href="https://github.com/NVIDIA-NeMo/Megatron-Bridge"> Megatron-Bridge</a>
+              as the systems reference, not as evidence that a 100M dense model is equivalent
+              to current Nemotron architectures.
+            </p>
+            <p>
+              For data, use
+              <a href="https://huggingface.co/datasets/nvidia/Nemotron-Pretraining-Dataset-sample"> NVIDIA’s pretraining sample</a>
+              for inspection and a deterministic preparation smoke test only after recording
+              its applicable NVIDIA Data Agreement. For the SFT branch, stream a small,
+              attributed subset of the CC BY 4.0
+              <a href="https://huggingface.co/datasets/nvidia/Nemotron-Post-Training-Dataset-v1"> Nemotron post-training dataset</a>.
+              If the pretraining terms are not approved, substitute a rights-cleared course
+              corpus while retaining the same pipeline and evaluation contract.
+            </p>
+          </div>
+        </section>
         <section>
           <span>Idea</span>
           <div>
@@ -420,25 +637,32 @@ export function ProjectsPage() {
         </section>
       </div>
 
-      <h2>Shared Armenian model project <small>(draft)</small></h2>
+      <h2>Optional large-scale model project <small>(draft)</small></h2>
       <p>
-        The cohort will build one inspectable Armenian-focused language model together. Every
-        student contributes to the same evidence chain; no student’s grade depends on whether
-        one expensive run happens to produce a high benchmark score.
+        A team may propose one inspectable language- or domain-focused model and carry it through
+        the complete evidence chain. This is an optional project direction, not the shared identity
+        of the course, and no student’s grade depends on whether an expensive run produces a high
+        benchmark score.
+      </p>
+
+      <p>
+        The Nemotron-100M track can serve as the systems qualification gate for such a project. It
+        makes data preparation, checkpoint recovery, resource accounting, and a first SFT
+        comparison executable on modest hardware before a team commits to a larger run.
       </p>
 
       <div className="project-verdict">
         <strong>Feasibility verdict</strong>
         <p>
-          A 0.8–1.1B model trained on roughly 20–30B tokens is technically feasible with a
-          reserved multi-GPU cluster. It is not feasible as sixteen independent projects, and
-          it is not credible if Wikipedia is treated as the entire corpus.
+          A 0.8–1.1B model trained on roughly 20–30B tokens may be technically feasible with a
+          reserved multi-GPU cluster. Approval requires a complete data plan, cluster rehearsal,
+          explicit acceptance gates, and a funded retry budget.
         </p>
       </div>
 
       <ComputePlanner />
 
-      <h3>One project, three scales</h3>
+      <h3>A possible three-scale plan</h3>
       <div className="protocol-table">
         <table>
           <thead>
@@ -461,15 +685,16 @@ export function ProjectsPage() {
             </tr>
             <tr>
               <td>0.8–1.1B</td>
-              <td>One cohort pretraining run followed by shared post-training branches</td>
+              <td>One approved team run followed by documented post-training branches</td>
               <td>Frozen artifacts, cluster rehearsal, and funded retry budget</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <h3>Armenian data program</h3>
+      <h3>Example specialization: an Armenian data program</h3>
       <p>
+        An Armenian-language model is one possible specialization for this optional project.
         Armenian Wikipedia is a high-quality, attributable seed—not a complete pretraining
         distribution. Wikimedia provides reproducible dumps and free-content licensing. The
         CulturaX dataset card reports approximately 2.4B Armenian tokens after its cleaning
@@ -489,7 +714,7 @@ export function ProjectsPage() {
         gates.
       </p>
 
-      <h3>Assignment sequence</h3>
+      <h2>Course assignment sequence</h2>
       <div className="assignment-sequence">
         {assignments.map((assignment) => (
           <section key={assignment.id}>
@@ -503,15 +728,15 @@ export function ProjectsPage() {
         ))}
       </div>
 
-      <h3>Cohort organization</h3>
+      <h2>Project organization</h2>
       <p>
-        Students rotate through six groups: source and rights; extraction and quality;
+        Project teams divide responsibility across source and rights; extraction and quality;
         tokenizer and mixtures; training systems; evaluation; and post-training and safety.
-        The shared repository accepts changes through reviewed pull requests. Data, model, and
+        Project repositories accept changes through reviewed pull requests. Data, model, and
         evaluation versions are frozen at explicit promotion gates.
       </p>
 
-      <h3>Individual accountability inside one model</h3>
+      <h3>Individual accountability inside a team project</h3>
       <ul>
         <li>one owned artifact with tests and a reviewer;</li>
         <li>one reviewed contribution to another group;</li>
@@ -524,16 +749,18 @@ export function ProjectsPage() {
 
       <h3>Useful means evaluated</h3>
       <p>
-        The target is not “a chatbot that speaks some Armenian.” The release should improve
-        held-out Armenian language modeling and at least two declared user tasks while retaining
-        multilingual competence. Candidate evaluation includes tokenizer fertility, held-out
-        perplexity, Armenian reading comprehension and reasoning, FLORES translation, native
-        human preference, memorization, and contamination tests.
+        A release should improve its declared target distribution and user tasks while retaining
+        capabilities that the project promises not to degrade. Candidate evaluation may include
+        tokenizer fertility, held-out perplexity, task-specific capability tests, human preference,
+        memorization, contamination, latency, and cost.
       </p>
 
       <h3>Primary planning references</h3>
       <ul>
         <li><a href="https://github.com/jzhang38/TinyLlama">TinyLlama training throughput and 1.1B reference implementation</a></li>
+        <li><a href="https://github.com/NVIDIA-NeMo/Nemotron/tree/main/docs/nemotron/lightning35">NVIDIA Nemotron 3.5 Lightning end-to-end recipe</a></li>
+        <li><a href="https://github.com/NVIDIA-NeMo/Nemotron/blob/main/docs/nemotron/data-prep.md">NVIDIA Nemotron data-preparation interfaces</a></li>
+        <li><a href="https://github.com/NVIDIA-NeMo/Megatron-Bridge/blob/main/docs/recipe-usage.md">Megatron-Bridge recipe and override guide</a></li>
         <li><a href="https://dumps.wikimedia.org/hywiki/latest/">Official Armenian Wikipedia dumps</a></li>
         <li><a href="https://developer.wikimedia.org/use-content/content/">Wikimedia content reuse guidance</a></li>
         <li><a href="https://huggingface.co/datasets/uonlp/CulturaX">CulturaX dataset card and Armenian statistics</a></li>

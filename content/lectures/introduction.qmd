@@ -1,7 +1,7 @@
 ---
 title: "Introduction"
 order: 0
-description: "How sequence modeling moved from recurrent networks to the Transformer and then split into three architecture families."
+description: "How sequence modeling moved from recurrent networks to the Transformer, split into three architecture families, and produced the modern decoder-only language model."
 bibliography: ../references.bib
 citeproc: true
 format:
@@ -31,7 +31,8 @@ By the end of this lecture, you should be able to:
 2. describe the encoder–decoder Transformer used for translation;
 3. explain shifted targets, causal masking, and teacher forcing;
 4. distinguish encoder-only, decoder-only, and encoder–decoder Transformers; and
-5. match each architecture family to the tasks it naturally supports.
+5. match each architecture family to the tasks it naturally supports; and
+6. trace tokens through a modern decoder-only residual block and next-token objective.
 
 ## Before Transformers: recurrence and memory
 
@@ -294,6 +295,34 @@ Encoder–decoder models are especially natural for tasks where a distinct input
 - data-to-text generation; and
 - other conditional sequence-to-sequence tasks.
 
+## From the original decoder to a modern language model
+
+A modern decoder-only LLM retains causal self-attention but removes the encoder and cross-attention path. Token IDs select embeddings with shape $X\in\mathbb{R}^{B\times T\times d}$ for batch size $B$, sequence length $T$, and model width $d$. Each block writes attention and feed-forward updates into one residual stream:
+
+$$
+X' = X + \operatorname{Attention}(\operatorname{Norm}(X)),
+$$
+
+$$
+X'' = X' + \operatorname{MLP}(\operatorname{Norm}(X')).
+$$
+
+Common open model specifications replace the original decoder's layer normalization, absolute positional encoding, and ordinary feed-forward network with choices such as RMSNorm, rotary position embeddings, and a gated MLP such as SwiGLU. [RoPE](https://arxiv.org/abs/2104.09864) [@su2021rope] rotates query and key coordinates by position. [LLaMA](https://arxiv.org/abs/2302.13971) [@touvron2023llama] is one useful published example combining pre-normalization, RMSNorm, SwiGLU, and RoPE.
+
+After the final block, a normalization and output projection produce one logit per vocabulary item at each position. Cross-entropy rewards probability assigned to the next token. Training evaluates many positions in parallel under a causal mask; generation selects one new token, appends it to the prefix, and repeats.
+
+### Readiness checkpoint
+
+Before the main course, verify that you can:
+
+1. trace the $B\times T\times d$ tensor shape through attention and the MLP;
+2. construct shifted input and target tokens with document and padding masks;
+3. test that changing a future token cannot change an earlier hidden state;
+4. make a minimal decoder-only model overfit one short batch; and
+5. save and reload the model, optimizer, and tokenizer configuration.
+
+The main lectures assume this architecture-level readiness and focus on the data, training, evaluation, and system decisions around the model.
+
 ## What to remember
 
 1. **LSTM is an RNN architecture.** Gating helped recurrent models learn longer dependencies, but computation remained sequential.
@@ -301,5 +330,6 @@ Encoder–decoder models are especially natural for tasks where a distinct input
 3. **The Transformer removed recurrence from the core architecture.** This improved parallelism and performed strongly on translation.
 4. **Training the decoder uses shifted targets and a causal mask.** The correct prefix is visible; the current and future answers are not.
 5. **Architecture determines the natural interface.** Encoders represent inputs, decoders generate continuations, and encoder–decoders transform one sequence into another.
+6. **A modern decoder-only LLM repeatedly updates one residual stream.** Normalization, positional representation, attention, the MLP, and target masking are explicit model choices.
 
 ## References

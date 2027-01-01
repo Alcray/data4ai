@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 455" role="img" aria-labelledby="title desc">
+  <title id="title">Separate PPO and DPO training diagrams</title>
+  <desc id="desc">For the same prompt, the reviewer prefers five total attempts to six. PPO uses such pairs to train a reward model that scores fresh responses. DPO applies a loss directly to the stored pair using current and frozen reference log probabilities.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#6146cf"/></marker>
+    <style>
+      text { font-family: Inter, Arial, sans-serif; fill: #142037; }
+      .node { fill: #fff; stroke: #bbc5d5; stroke-width: 1.6; }
+      .update { fill: #eeeaff; stroke: #8b77de; stroke-width: 1.6; }
+      .edge { fill: none; stroke: #6146cf; stroke-width: 2.5; marker-end: url(#arrow); }
+      .label { font-size: 22px; font-weight: 700; }
+      .body { font-size: 20px; }
+      .lane { font-size: 23px; fill: #5136ba; font-weight: 700; }
+    </style>
+  </defs>
+
+  <g aria-label="PPO training path">
+    <text class="lane" x="4" y="27">PPO</text>
+    <rect class="node" x="4" y="45" width="256" height="124" rx="9"/>
+    <text class="label" x="22" y="78">Attempt limit?</text>
+    <text class="body" x="22" y="115">Chosen · “Five total”</text>
+    <text class="body" x="22" y="145">Rejected · “Six total”</text>
+    <path class="edge" d="M260 107H292"/>
+
+    <rect class="node" x="300" y="45" width="242" height="124" rx="9"/>
+    <text class="label" x="318" y="82">Train reward</text>
+    <text class="label" x="318" y="110">model</text>
+    <text class="body" x="318" y="143">on reviewed pairs</text>
+    <path class="edge" d="M542 107H574"/>
+
+    <rect class="node" x="582" y="45" width="288" height="124" rx="9"/>
+    <text class="label" x="600" y="94">Score new answer</text>
+    <text class="body" x="600" y="126">from the rollout policy</text>
+    <path class="edge" d="M726 203V177"/>
+    <text class="body" x="726" y="230" text-anchor="middle">“One request plus four retries.”</text>
+    <path class="edge" d="M870 107H910"/>
+
+    <rect class="update" x="918" y="45" width="237" height="124" rx="9"/>
+    <text class="label" x="936" y="94">Update policy</text>
+    <text class="body" x="936" y="126">using the advantage</text>
+  </g>
+
+  <g aria-label="DPO training path">
+    <text class="lane" x="4" y="293">DPO</text>
+    <rect class="node" x="4" y="311" width="256" height="124" rx="9"/>
+    <text class="label" x="22" y="344">Attempt limit?</text>
+    <text class="body" x="22" y="381">Chosen · “Five total”</text>
+    <text class="body" x="22" y="411">Rejected · “Six total”</text>
+    <path class="edge" d="M260 373H292"/>
+
+    <rect class="node" x="300" y="311" width="570" height="124" rx="9"/>
+    <text class="label" x="320" y="360">Compute loss on the two stored answers</text>
+    <text class="body" x="320" y="392">Compare policy and frozen-reference log odds.</text>
+    <path class="edge" d="M870 373H910"/>
+
+    <rect class="update" x="918" y="311" width="237" height="124" rx="9"/>
+    <text class="label" x="936" y="360">Update policy</text>
+    <text class="body" x="936" y="392">using the pair loss</text>
+  </g>
+</svg>

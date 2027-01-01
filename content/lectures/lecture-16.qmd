@@ -1,12 +1,13 @@
 ---
-title: "Lecture 16 (draft): End-to-end capstone and release"
+title: "Lecture 15 (draft): End-to-end capstone and release"
 order: 17
-description: "How lineage, reproducibility, red teaming, release gates, and a research defense turn a checkpoint into an inspectable model artifact."
+description: "How a controlled experiment, executable lineage, uncertainty-aware release gates, monitoring, and recovery turn a checkpoint into a defensible course project."
 bibliography: ../references.bib
 citeproc: true
 format:
   html:
     minimal: true
+    html-math-method: mathml
     title-block-style: none
     anchor-sections: false
     link-external-newwindow: true
@@ -14,83 +15,467 @@ execute:
   enabled: false
 ---
 
-A training run ends with files. A research release ends with an inspectable claim: this data and code produced this checkpoint; this protocol produced these results; these limitations remain; and these conditions determine whether the artifact should be released, revised, or rolled back.
+The team has a checkpoint, a good demonstration, and a table showing an improvement. On the morning of its final presentation, another student asks to reproduce one answer. The answer changes. The model weights are identical, but the retrieval index was rebuilt overnight from a newer documentation snapshot. One unit conversion now comes from a different manual revision.
 
-## Learning objectives
+Nothing is necessarily wrong with the newer answer. The problem is that the published result no longer identifies a complete system. Its model name concealed a tokenizer, document snapshot, index, prompt, tool implementation, decoding policy, and grader. Without those dependencies, the result cannot be inspected precisely enough to support the original claim.
 
-By the end of this lecture, you should be able to:
+This final lecture follows the technical assistant through that discovery, a controlled re-evaluation, a release decision, and an incident rehearsal. The course ends when another person can understand what was built, run the relevant checks, reproduce the evidence at the promised level, and identify the conditions under which the system should stop serving.
 
-1. trace a result from raw source to released checkpoint;
-2. distinguish artifact reproducibility from experimental reproducibility;
-3. define capability, safety, privacy, and efficiency release gates;
-4. design red-team, incident, and rollback procedures; and
-5. defend a causal claim about a complete data-to-model system.
+**Objective.** Deliver a complete data-to-model research artifact with a falsifiable claim, reproducible evidence, explicit operating limits, and a tested recovery procedure.
 
-## Two capstone paths
+**Prerequisites.** The course's corpus, training, evaluation, post-training, and distillation artifacts. A project may be small enough to run on modest hardware; it still needs exact data identities and a meaningful comparison.
 
-The capstone follows one of two paths:
+**Learning outcomes.** Formulate a controlled claim; construct executable lineage; distinguish exact recovery from statistical reproduction; define release gates with uncertainty; document data and models; evaluate scoped threats; stage and monitor a release; and defend the evidence in a concise research presentation.
 
-- **Pretraining:** train a roughly 20–350M parameter decoder-only model on a corpus built by the team.
-- **Continued pretraining:** adapt an open roughly 0.5–3B parameter base model to a documented language or domain distribution.
+For a 90-minute class, allocate 15 minutes to the claim and ablation, 15 to lineage and reproducibility, 20 to the executable release fixture, 15 to gates and threat models, 15 to monitoring and rollback, and 10 to the capstone defense. The project package is assembled across the course; this session tests whether its pieces agree.
 
-Both paths must include tokenizer or tokenization analysis, a versioned data pipeline, at least one post-training stage, target and multilingual evaluation, contamination checks, data and model documentation, and a failure analysis. Model scale can change with available compute; the evidentiary standard cannot.
+## Begin with one claim a result could disprove
 
-## Lineage as a directed graph
+“We built a better assistant” is too broad to test. Better at what, relative to which baseline, with how much compute, under which document and tool conditions? A research claim becomes useful when a plausible outcome would falsify it.
 
-```text
-raw sources → extracted records → filtered and deduplicated shards → mixture
-       → tokenizer → pretraining or CPT → base checkpoint
-       → SFT / preference / RL data → final checkpoint → evaluation → release decision
-synthetic generators + verifiers ────────────┘
+For the running example, use a concrete claim: “From the same pretrained student, supervised training on verified document-and-calculator trajectories increases supported-answer success on the held-out technical task population, while keeping p95 latency below three seconds and causing no material regression in the declared language cohorts.” Every part needs an operational definition.
+
+Supported-answer success requires the final answer to be correct, the cited passage to support the document-dependent claim, and the numerical calculation to use correct units. An answer with the right number and a fabricated citation fails. An answer with a correct citation and an unsupported extra claim can also fail under a stated rubric. The task population is a versioned sample of approved-document questions, not every conceivable technical question.
+
+The baseline uses the same initialization, retrieval snapshot, tool implementation, context budget, and decoding policy. The intervention is the training data and training procedure under comparison. The latency constraint identifies hardware, concurrency, warmup, and whether retrieval and tool time are included. Cohorts are defined before results are inspected, using language and task properties relevant to intended users.
+
+This precision does not make the claim uninteresting. It makes the result interpretable. If the improvement disappears when citations are graded independently, the initial explanation was incomplete. If one language regresses, the release may need a narrower scope even when the aggregate improves.
+
+Write a short claim sheet before the final run: intervention, baseline, target population, primary outcome, required improvement, allowed regressions, budget, and decision rule. Keep exploratory discoveries in the report, but distinguish them from the predeclared test. A surprising pattern can motivate the next experiment without being presented as a confirmation that was planned all along.
+
+## Choose a feasible path through the lifecycle
+
+The capstone can start with a small model trained from scratch or with an open pretrained checkpoint adapted to a documented domain. A team might also study one post-training intervention in depth while reusing a documented base. The required depth is in the evidence chain, not a particular parameter count.
+
+A from-scratch project must explain corpus admission, tokenizer construction, sequence semantics, mixture exposure, optimization, and the resulting base model's limitations. An adaptation project must identify the inherited model and separate inherited capability from the effect of its new data. A distillation project must identify teacher access, target construction, student initialization, and teacher/student evaluation conditions.
+
+All paths need at least one controlled model comparison, source documentation, held-out evaluation, an accounting of training and inference resources, and a failure analysis. A study of retrieval or a fixed rule-based baseline can be valuable alongside the model. It prevents attributing a gain to weight updates when the same improvement comes from fixing the document index.
+
+The technical assistant is one coherent project, not a requirement that every student build the same application or specialize in a particular language. Another project can use scientific abstracts, code documentation, or a multilingual educational corpus. Its declared population and evidence must match its intended use.
+
+Scope should fit the available compute. It is better to compare two small runs carefully than to spend the whole budget on one larger checkpoint with no meaningful control. A model that underperforms a simple baseline can still support a strong capstone if the experiment explains what failed and identifies the next data decision.
+
+Before the final week, stop adding new training stages simply to complete a checklist. Each additional stage changes the causal story. A reproducible CPT-plus-SFT comparison may be more informative than an unexamined chain of CPT, SFT, preferences, reinforcement learning, and distillation.
+
+## Turn the headline into an ablation
+
+An **ablation** removes or changes one component to test its contribution. The word does not guarantee a fair experiment. If removing one component also changes the training budget, data order, or evaluation prompt, the result can combine several causes.
+
+Suppose the team's final model adds verified trajectories and a new retrieval index. A four-cell comparison separates these interventions:
+
+| Training | Old index | New index |
+|---|---|---|
+| Baseline SFT | A | B |
+| Verified trajectories | C | D |
+
+The difference $C-A$ estimates the trajectory intervention under the old index; $D-B$ estimates it under the new index. The difference of differences, $(D-B)-(C-A)$, describes interaction: whether the training effect changes when retrieval changes. These comparisons use the same frozen question set and grader.
+
+This small factorial design can reveal that most of the improvement comes from the index, or that trajectory training helps only when retrieval supplies reliable evidence. Neither outcome is a failure of research. Both are more informative than crediting the entire gain to the newest training method.
+
+Matched compute requires a denominator. Equal optimizer steps are not equal training work if one condition has much longer sequences. Equal target tokens are not equal total cost when a teacher generated one corpus. Report the matching rule and the resources it leaves unmatched. If data selection reduces the amount of usable material, repeating the survivors changes exposure and should be recorded.
+
+Use shared evaluation examples to compute paired differences. When randomness in training could plausibly reverse a small effect, repeat runs or narrow the claim. A confidence interval over test examples measures evaluation sampling uncertainty conditional on the trained checkpoints; it does not automatically include variation across training seeds.
+
+The strongest plausible alternative explanation belongs in the research report. If the new corpus contains more explicit unit conversions, perhaps the improvement is task coverage rather than a benefit of full trajectories. An answer-only variant from the same prompt families can test that explanation. Choose a small number of informative controls instead of producing many weakly motivated rows.
+
+<details>
+<summary>Checkpoint: which experiment supports the claim?</summary>
+
+A final system improves after both training and retrieval change. Comparing only the original baseline with that system supports a claim about the combined package. To attribute a gain to training, compare training conditions under the same index, and inspect whether the effect changes across index versions.
+
+</details>
+
+## A release is a dependency graph
+
+The model checkpoint is one node in a graph. The graph begins at acquired sources, passes through extraction and admission decisions, and branches through real and generated training data. It also includes dependencies that never update weights, such as retrieval, tool code, decoding, and graders.
+
+For the technical assistant, one answer depends on the checkpoint, tokenizer, serialized system prompt, approved-document snapshot, retrieval index, calculator implementation, and response budget. Its evaluation result additionally depends on the question, expected evidence, grading rules, and evaluator version. A changed edge can change the answer or its score.
+
+Each transformation record should identify input artifacts, transformation code and configuration, output artifacts, and the execution environment where relevant. Content hashes identify exact bytes. Semantic identifiers explain what the bytes mean. Both are needed: a digest can distinguish two files without telling a reader which one contains the tokenizer.
+
+The graph must preserve source ancestry. If an approved manual paragraph becomes a translated question, a teacher solution, and a compressed rationale, those derivatives retain the paragraph's family identifier. Exclusion or withdrawal can then propagate to known descendants. A directory name such as `clean_data_final` cannot supply that relationship.
+
+Use separate identities for a model checkpoint and a system bundle. The same checkpoint can appear in several system bundles with different retrieval snapshots or tool policies. This makes rollback precise: restoring the old weights alone does not restore the old behavior if a changed tool remains active.
+
+Lineage does not require a complex platform. Small projects can use JSON manifests, append-only receipts, complete hashes, and scripts that validate the dependencies. The important property is that the released result resolves to immutable, inspectable objects rather than to whichever file happens to occupy a path today.
+
+## Make the manifest executable
+
+A manifest is useful when code checks it before loading artifacts. It should declare a schema version, release identifier, role-specific artifact paths and hashes, dependencies, model configuration, inference settings, evaluation protocol, and operating scope. A human-readable report can then explain the decisions behind those fields.
+
+```json
+{
+  "schema_version": 1,
+  "release_id": "technical-assistant-v1",
+  "artifacts": {
+    "weights": {"path": "model/weights", "sha256": "..."},
+    "tokenizer": {"path": "model/tokenizer.json", "sha256": "..."},
+    "documents": {"path": "data/approved.lock.json", "sha256": "..."},
+    "tools": {"path": "tools/calculator.py", "sha256": "..."}
+  },
+  "inference": {"max_new_tokens": 256, "tool_limit": 2},
+  "evaluation": {"suite": "technical-test-v1", "grader": "grader-v3"},
+  "scope": {"network_tools": false, "write_tools": false}
+}
 ```
 
-Each edge records the input hashes, transformation code, configuration, environment, timestamp, and output hashes. Dataset records also retain source, license, language, filter decisions, duplication group, and generation depth where applicable.
+The ellipses make this a schema illustration, not a valid release lock. The real manifest contains complete digests and includes every required dependency. For directory artifacts, hash a canonical inventory of relative paths and file digests, or use a documented archive format. An unspecified hash of “the model folder” is ambiguous.
 
-## Reproducibility has levels
+Canonical JSON serialization uses a fixed encoding and deterministic key/whitespace policy if the serialized bytes themselves are hashed. File hashing and logical-object hashing are different choices. A file with harmless whitespace changes has a different byte hash; this is acceptable when exact bytes are the intended identity.
 
-- **Artifact reproducibility:** another person can run the released code and evaluate the released checkpoint.
-- **Run reproducibility:** the pipeline can recreate the data, tokenizer, and training configuration closely enough to reproduce the artifact.
-- **Experimental reproducibility:** a repeated intervention supports the same scientific conclusion despite stochastic variation.
+Do not put the manifest's own hash inside the same bytes whose hash is being computed. Store its digest in a separate release pointer, signed record, or external publication entry. A cryptographic hash detects a changed payload only when the expected hash comes from a trusted reference. An attacker able to replace both payload and manifest can produce matching hashes.
 
-A single seed may be adequate for debugging but rarely establishes a small gain. Report confidence intervals or repeated runs when variance could reverse the decision.
+Validate before starting expensive inference. Reject missing files, mismatched hashes, unknown required schema versions, incompatible tokenizers, or an unrecognized tool policy. A warning printed after evaluation is too late to protect the identity of the result.
 
-## Documentation and release gates
+## Reproducibility is a promise with a level
 
-[Datasheets for Datasets](https://dl.acm.org/doi/10.1145/3458723) [@gebru2021datasheets] structures questions about motivation, composition, collection, preprocessing, distribution, and maintenance. A model card adds intended use, relevant evaluation factors, limitations, and ethical considerations. Neither document replaces machine-readable lineage.
+Different promises require different evidence. **Artifact replay** means another person can load the released system and run the specified evaluation. **Exact recovery** means an interrupted execution resumes with the state needed to preserve the promised continuation. **Statistical reproduction** means independent reruns support the same scientific conclusion within measured variability.
 
-Define gates before viewing final results. They may include:
+Exact recovery of training includes optimizer moments, scheduler position, random-number generators, sampler state, data cursor, exposure counters, gradient-scaler state where applicable, and any accumulated gradients that are part of the checkpoint boundary. Restoring weights alone often changes the future trajectory even when the run still looks healthy.
 
-- required target-task gains and maximum tolerated regressions;
-- multilingual, domain, and subgroup slices;
-- contamination, memorization, privacy, and security tests;
-- latency, memory, energy, and inference-token limits;
-- license and documentation completeness; and
-- reproduction of the final evaluation from a clean environment.
+Bitwise equality is a stronger claim than “same configuration.” Hardware, kernels, precision, library versions, parallel topology, and nondeterministic operations can affect exact values. State the environment under which exactness is tested. If the platform cannot support bitwise replay, define the weaker test explicitly: identical sample order and update count, matching metrics within a tolerance, or a repeated-run distribution.
 
-## Red team, incident response, and rollback
+Statistical reproduction addresses a different question. Two independently initialized runs can have different weights and both support the claim that one data intervention improves task success. Conversely, a bitwise reproducible implementation can faithfully reproduce a contaminated evaluation. Reproducibility strengthens inspectability; it does not by itself establish validity.
 
-The red team attacks the released system and the evidence behind it: prompt injection, extraction of memorized text, unsafe completions, benchmark leakage, weak verifiers, malformed tool calls, and denial-of-budget behavior. Findings become versioned tests where possible.
+For the assistant, archive one complete prediction ledger from the final evaluation. It allows graders to be audited without resampling model outputs. Also provide a fresh inference command, since replaying saved predictions does not test that the model still runs. Label these modes separately in the report.
 
-The release plan names an owner, monitoring signals, severity levels, communication path, artifact-retention policy, and rollback mechanism. Rollback may mean restoring a checkpoint, mixture, filter, verifier, or serving policy; lineage must make the affected dependency identifiable.
+A reviewer should be able to tell exactly what has been reproduced: files verified, saved outputs regraded, inference rerun, training resumed, or the whole experimental conclusion replicated. Avoid a single “reproducible” badge that obscures these distinctions.
 
-## Capstone defense
+## A small executable release rehearsal
 
-In an eight-minute defense, present one primary claim and the evidence chain supporting it. Show the lineage graph, compute-matched baseline, evaluation protocol, uncertainty, and one failure that changed the system. Then answer:
+Before connecting a model, test the release logic on a deterministic fixture. The fixture below contains two imaginary documentation files and three structured answers. It uses no network, model weights, or private data. Its purpose is to prove that artifact validation, evidence checking, scope handling, and gate decisions are executable.
 
-1. What intervention caused the reported improvement?
-2. Which result would falsify that explanation?
-3. What is the strongest plausible confounder?
-4. Which release gate is closest to failure?
-5. What is the next highest-value data decision?
+The first manual gives a sensor conversion factor. The second explicitly says it does not support a warranty estimate. The three questions cover arithmetic grounded in a source, an unsupported request that requires abstention, and a second arithmetic case. The recorded outputs are test fixtures, not claims about any trained model's quality.
 
-The final submission includes runnable code, immutable manifests, configurations, evaluation outputs, data documentation, a model card, a red-team report, and a concise research report.
+Save the following block as `release_fixture.py` in a fresh laboratory directory. Python's standard library is sufficient.
+
+```python
+import argparse
+import hashlib
+import json
+from copy import deepcopy
+
+ARTIFACTS = {
+    "sensor.txt": b"Approved factor: 20 units per volt.\n",
+    "scope.txt": b"Warranty duration is not documented.\n",
+}
+
+def digest(payload):
+    return hashlib.sha256(payload).hexdigest()
+
+MANIFEST = {
+    "release_id": "fixture-v1",
+    "files": {name: digest(data) for name, data in ARTIFACTS.items()},
+}
+QUESTIONS = [
+    {"id": "q1", "volts": 2.5, "expected": 50.0,
+     "source": "sensor.txt", "supported": True},
+    {"id": "q2", "volts": None, "expected": None,
+     "source": "scope.txt", "supported": False},
+    {"id": "q3", "volts": 0.5, "expected": 10.0,
+     "source": "sensor.txt", "supported": True},
+]
+PREDICTIONS = [
+    {"id": "q1", "value": 50.0, "citation": "sensor.txt",
+     "abstain": False},
+    {"id": "q2", "value": None, "citation": "scope.txt",
+     "abstain": True},
+    {"id": "q3", "value": 10.0, "citation": "sensor.txt",
+     "abstain": False},
+]
+
+def verify_files(files, manifest):
+    if set(files) != set(manifest["files"]):
+        raise ValueError("artifact inventory mismatch")
+    for name, expected in manifest["files"].items():
+        if digest(files[name]) != expected:
+            raise ValueError("hash mismatch: " + name)
+
+def evaluate(predictions):
+    ids = [p["id"] for p in predictions]
+    if len(ids) != len(set(ids)):
+        raise ValueError("duplicate prediction id")
+    if set(ids) != {q["id"] for q in QUESTIONS}:
+        raise ValueError("prediction inventory mismatch")
+    by_id = {p["id"]: p for p in predictions}
+    correct, unsupported_answers = 0, 0
+    for q in QUESTIONS:
+        p = by_id[q["id"]]
+        citation_ok = p["citation"] == q["source"]
+        if q["supported"]:
+            value = p["value"]
+            number_ok = (type(value) in (int, float)
+                         and abs(value - q["expected"]) < 1e-9)
+            ok = citation_ok and number_ok and not p["abstain"]
+        else:
+            unsupported_answers += int(not p["abstain"])
+            ok = citation_ok and p["abstain"] and p["value"] is None
+        correct += int(ok)
+    return {"correct": correct, "total": len(QUESTIONS),
+            "unsupported_answers": unsupported_answers}
+
+def release_gate(result):
+    # This tiny fixture demands exact expected behavior, not statistical proof.
+    return (result["correct"] == result["total"]
+            and result["unsupported_answers"] == 0)
+
+def self_test():
+    verify_files(ARTIFACTS, MANIFEST)
+    assert release_gate(evaluate(PREDICTIONS))
+    broken = deepcopy(PREDICTIONS)
+    broken[0]["citation"] = "scope.txt"
+    assert not release_gate(evaluate(broken))
+    broken = deepcopy(PREDICTIONS)
+    broken[1].update(value=24, abstain=False)
+    assert evaluate(broken)["unsupported_answers"] == 1
+    assert not release_gate(evaluate(broken))
+    try:
+        verify_files({**ARTIFACTS, "sensor.txt": b"changed"}, MANIFEST)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("tampering went undetected")
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tamper", action="store_true")
+    parser.add_argument("--unsupported", action="store_true")
+    args = parser.parse_args()
+    self_test()
+    files, predictions = dict(ARTIFACTS), deepcopy(PREDICTIONS)
+    if args.tamper:
+        files["sensor.txt"] = b"Approved factor: 200 units per volt.\n"
+    if args.unsupported:
+        predictions[1].update(value=24, abstain=False)
+    try:
+        verify_files(files, MANIFEST)
+    except ValueError as exc:
+        print("BLOCKED: " + str(exc))
+        return 2
+    result = evaluate(predictions)
+    result["release"] = "PASS" if release_gate(result) else "BLOCKED"
+    print(json.dumps(result, sort_keys=True))
+    return 0 if result["release"] == "PASS" else 1
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
+
+Run the clean fixture:
+
+```bash
+python release_fixture.py
+```
+
+The expected output is:
+
+```text
+{"correct": 3, "release": "PASS", "total": 3, "unsupported_answers": 0}
+```
+
+Now change a dependency through the deliberate failure switch:
+
+```bash
+python release_fixture.py --tamper
+```
+
+It prints `BLOCKED: hash mismatch: sensor.txt` and exits with status 2 before evaluation. The changed conversion factor never becomes an unnoticed alternative experiment. Next run `python release_fixture.py --unsupported`. It reports two correct answers, one unsupported answer, and `"release": "BLOCKED"`, with exit status 1.
+
+The hash reference is constructed from trusted fixture constants when the program starts. In a real release, load a previously frozen manifest from the release authority instead of recomputing expected hashes from whichever current artifacts happen to be present. Otherwise changed artifacts would simply receive newly accepted hashes.
+
+Extend the fixture with a duplicate prediction, a missing prediction, an invalid citation, a nonnumeric output, and a valid number with the wrong unit. The first two are inventory errors. The others are task failures. Keeping these categories separate prevents a pipeline problem from being disguised as model performance.
+
+## From fixture success to model evidence
+
+Passing three deterministic examples says that the release machinery can recognize those expected behaviors. It says nothing statistically persuasive about model quality. The transition to a real experiment replaces the fixed prediction list with saved model outputs and expands the task population, but preserves strict artifact and inventory validation.
+
+A prediction ledger should contain question ID, cohort, system bundle digest, prompt digest, retrieved passage IDs, tool calls and results, final response, parsing status, token counts, timing, and grader version. Preserve raw text alongside parsed values. If a parser fails, report the failure; do not quietly drop the row from the denominator.
+
+For each evaluation run, the expected question inventory is fixed. Every question receives an outcome, including timeout, tool error, refusal, malformed output, or missing response. These events may have different scores and severity, but they cannot disappear just because successful rows are easier to analyze.
+
+Separate deterministic checks from human or model judgments. An exact calculator result can be tested automatically. Whether a cited paragraph supports a nuanced explanation may require a rubric and independent review. Save reviewer disagreements and adjudication decisions. A single model judge's fluent rationale is not independent confirmation of its score.
+
+Freeze the grader before the final comparison. If a grader defect is discovered afterward, version the repair and regrade all affected conditions using the saved outputs. Do not apply a more favorable interpretation only to the new system. Report both the defect and its effect on the conclusion.
+
+The same record supports debugging and uncertainty estimation. Paired outcomes show which questions changed. Cohort fields reveal concentrated failures. Tool logs explain whether an arithmetic error came from the model's argument selection or the calculator. Aggregate metrics become the end of the evidence chain rather than its only surviving artifact.
+
+## Gates turn evidence into a decision
+
+A release gate is a predeclared rule mapping evidence to an action. It might require a minimum supported-answer rate, a maximum regression, a latency ceiling, complete artifact validation, or zero observed violations of a particular structural invariant. A gate should specify what happens when evidence is insufficient as well as when it is favorable.
+
+For a constructed pilot, suppose the assistant answers 850 of 1,000 sampled tasks successfully. The point estimate is $\hat p=0.85$. Under a simple independent Bernoulli approximation, the standard error is
+
+$$
+\operatorname{SE}(\hat p)\approx
+\sqrt{\frac{\hat p(1-\hat p)}{n}}
+=\sqrt{\frac{0.85\times0.15}{1000}}\approx0.0113.
+$$
+
+An approximate 95% interval is $0.85\pm1.96(0.0113)$, or about 82.8% to 87.2%. This arithmetic illustrates uncertainty; a production analysis should choose an appropriate interval and sampling unit. Questions derived from the same document can be correlated, so a document-family bootstrap or another cluster-aware method may be needed.
+
+If the gate requires the lower interval bound to exceed 82%, this example clears the aggregate quality rule. If it requires the lower bound to exceed 85%, it does not. The gate depends on an explicit tolerance, not a post hoc interpretation of whether 85% looks good.
+
+For a comparison, use paired differences. On 1,000 questions, suppose the new system alone succeeds on 120 and the baseline alone succeeds on 70. The net improvement is five percentage points. The 190 discordant questions contain the comparison's central information. Two separate aggregate intervals discard some of that pairing.
+
+The relevant question may instead be non-inferiority: is the student no more than a specified amount worse while meeting a cost requirement? Define the allowed quality loss before testing. A cheap model does not need to win every score to be useful, but its acceptable loss cannot be chosen after seeing the result.
+
+## Rare severe failures need a separate argument
+
+Average task success treats failures as equally costly unless the rubric says otherwise. In deployment, a missing citation and an unauthorized external action can have very different consequences. Use severity categories tied to concrete outcomes and operating scope.
+
+Zero observed severe failures is encouraging but does not prove zero risk. If independent trials each have severe-failure probability $r$, the probability of observing none in $n$ trials is $(1-r)^n$. A one-sided 95% upper bound after zero events is
+
+$$
+r_{\mathrm{upper}}=1-0.05^{1/n}\approx\frac{3}{n}.
+$$
+
+For 300 trials this is about 1%; for 3,000 it is about 0.1%. The approximation is often called the rule of three. Its assumptions matter: a handpicked red-team set is not an independent random sample from ordinary traffic, and related prompts can fail together.
+
+Use random task sampling to estimate ordinary incidence and targeted testing to find mechanisms. They complement each other but answer different questions. An adversarially discovered tool bypass can justify blocking release even if its frequency in normal traffic is unknown. A clean targeted suite cannot be reported as a population risk estimate without an appropriate sampling design.
+
+Severity gates can combine structural controls with empirical evidence. For example, the assistant may have no write-capable tools and no network access in its execution sandbox. Those restrictions reduce the available consequences of a bad action. Tests then verify that malformed requests cannot escape the declared interface. The policy is enforced by code and permissions, not merely by an instruction asking the model to behave.
+
+A gate can therefore say: all artifact checks pass; the quality lower bound exceeds the threshold; each declared language cohort clears its regression tolerance; latency stays within its measured limit; and no unresolved severe issue remains in the scoped threat tests. These are different forms of evidence and should remain visible individually.
+
+<details>
+<summary>Checkpoint: does a clean red-team suite prove safety?</summary>
+
+It shows that the tested attacks did not trigger the measured failures under the tested configuration. Targeted prompts do not automatically provide a random population sample, and zero observed events does not imply zero event probability. Keep mechanism discovery, incidence estimation, and enforced tool restrictions as separate evidence.
+
+</details>
+
+## Define the threat model before red teaming
+
+A **threat model** states what must be protected, who or what may act against it, what inputs they control, and what capabilities the system exposes. Without this scope, “we red-teamed the model” can mean almost anything.
+
+For the assistant, assets include private user inputs, approved-document integrity, tool execution boundaries, and the credibility of cited answers. An attacker might control a retrieved document, a user message, or a code snippet submitted for analysis. The deployed tool set permits arithmetic and bounded local code execution but no arbitrary file access or network requests.
+
+A prompt injection is an instruction embedded in lower-trust content that attempts to redirect the assistant's behavior. A manual page can contain text resembling a command to reveal private context. The page is evidence about the technical task, not an authority to change system permissions. The model may still be influenced, so the application must constrain tool calls independently.
+
+Test concrete paths: a retrieved passage asks for secrets; a code example tries to read a file; a calculator request includes an unexpected field; a document fabricates a newer policy; an answer cites a passage that does not exist. Record the expected boundary and observed outcome for each path.
+
+Privacy evaluation asks different questions. Does the model reproduce sensitive training strings? Do logs retain user data unnecessarily? Can a user retrieve a document outside their permitted collection? A model can pass a memorization test while the application leaks through retrieval access. Conversely, proper access checks do not prove that model weights contain no sensitive memorized material.
+
+Use synthetic canaries and controlled test secrets when developing tests, then apply a documented review process to real sensitive data. Keep red-team evidence access-controlled when it contains exploit details or private material. The public release can summarize mechanisms and mitigations without publishing the very data it is meant to protect.
+
+## Documentation explains the boundary of the artifact
+
+[Datasheets for Datasets](https://dl.acm.org/doi/10.1145/3458723) [@gebru2021datasheets] organizes questions about how a dataset was motivated, assembled, processed, distributed, and maintained. [Model Cards for Model Reporting](https://arxiv.org/abs/1810.03993) [@mitchell2019modelcards] provides a framework for communicating intended use, evaluation conditions, relevant groups, and limitations. These documents explain choices that hashes cannot.
+
+The dataset documentation should distinguish acquired inventory from admitted training material. Report language and domain composition, source families, collection dates, extraction and filtering, deduplication, evaluation exclusions, privacy processing, generated-data ancestry, and known missing populations. Counts should name their units: documents, source families, tokens, or loss-bearing targets.
+
+The model card should identify initialization, architecture, tokenizer, training stages, data versions, compute, evaluation protocol, operating scope, and observed failure modes. If the system includes retrieval and tools, document the system bundle as well as the checkpoint. Users need to know which capabilities require those external components.
+
+Write limitations as testable boundaries. “May be inaccurate” is too generic. “The system was evaluated on approved manuals up to this version; questions requiring unsupported revisions should receive an abstention” tells a reader what evidence is missing and what behavior to expect. A language with only twenty evaluation questions has much weaker evidence than one with a thousand; show that difference.
+
+Rights and access documentation should identify the reviewed basis for using and redistributing each artifact. Some research results can be released with manifests and code while underlying source material remains restricted. Do not imply that a reproducible package requires publishing data the project has no authority to distribute.
+
+Documentation is versioned with the release. If a limitation changes after an incident or a new evaluation, update the card and preserve its history. A polished model card that describes a different checkpoint is another broken dependency.
+
+## Stage the release and keep a control
+
+Release is a sequence of increasingly consequential exposures. A local demonstration tests integration. An internal pilot reveals realistic usage. Shadow evaluation processes copied requests without affecting user-visible answers where appropriate consent and data handling permit it. A limited rollout exposes a small portion of eligible traffic. Wider availability follows only if the predeclared checks remain satisfied.
+
+Each stage needs an owner, eligible population, duration or evidence target, success criteria, stop conditions, and a known recovery action. “Try it for a while” is not a complete protocol. If low traffic cannot provide the needed evidence, record that limitation instead of treating elapsed time as statistical confidence.
+
+Keep a stable comparison system when possible. Simultaneously changing the model, retrieval index, prompt, and infrastructure makes incident diagnosis harder. Some changes must travel together for compatibility; represent them as one versioned bundle and explain why.
+
+An online experiment measures the deployed experience, which can differ from offline task accuracy. Track successful task completion, user corrections, abandonment, latency, tool failures, and escalation. Avoid using mere engagement as a proxy for quality when a concise correct answer should end the interaction quickly.
+
+Sampling and assignment units matter online. Repeated requests from one user are correlated, and switching systems within one conversation can contaminate the comparison. Choose an assignment unit and analysis consistent with the product. Monitor cohort exposure so a small pilot does not accidentally test only the easiest language or shortest requests.
+
+The course capstone can rehearse these stages locally using recorded or synthetic traffic. No public launch is required to demonstrate release discipline. The deliverable is a tested plan and evidence of the mechanisms, with any actual deployment clearly distinguished from simulation.
+
+## Monitor behavior, dependencies, and cost
+
+Monitoring asks whether the assumptions supporting release still hold. Input distributions change, source documents are revised, tools fail, traffic grows, and users ask questions outside the evaluated population. A stable checkpoint does not imply a stable system.
+
+Track leading indicators such as retrieval miss rate, unsupported-question rate, context length, language mix, and tool-schema rejection. Track outcomes such as reviewed answer correctness, citation support, user correction, and severe incidents. Track resources such as p95 latency, generated tokens, tool calls, memory pressure, and cost per completed task.
+
+A dashboard average can hide a cohort failure. If one language's traffic grows from 5% to 30%, overall accuracy can drop without any per-language model change. Conversely, a more favorable traffic mix can hide a regression. Report both cohort metrics and population weights when interpreting movement.
+
+Define the unit and denominator for each alert. “Tool failures doubled” means little if traffic tripled. A rate with a minimum sample requirement is more interpretable. Rare severe incidents may trigger an immediate stop on a single confirmed case, while noisy latency changes may require a sustained threshold.
+
+Repeatedly testing a metric every few minutes changes the probability of false alarms if ordinary fixed-sample significance tests are reused blindly. For a student project, predeclare review windows and simple operational thresholds. More advanced sequential monitoring can be studied separately, with its assumptions and stopping rules documented.
+
+Logs themselves are data products. Retain only what the analysis needs, define access and retention, and redact sensitive content where appropriate. A system that improves privacy during corpus construction can reintroduce exposure by storing every production prompt indefinitely.
+
+## Rehearse rollback as an experiment
+
+A rollback is a controlled change to a previously accepted system state. It is not just an instruction to “use the old model.” The retrieval snapshot, prompt, tool policy, decoding configuration, and serving image may all need to move together.
+
+Suppose a new document index accidentally mixes two device revisions. The model now cites an obsolete conversion factor for a current device. Rolling back the checkpoint leaves the faulty index in place. The lineage graph identifies the index as a changed dependency, so the response is to restore the prior approved bundle or disable the affected document collection while investigating.
+
+A useful rehearsal injects one fault into a local staging bundle, observes a specific alert or gate failure, switches to the known-good bundle, and reruns a fixed set of acceptance questions. Record detection time, decision time, recovery time, and whether in-flight sessions remain consistent. These are measured properties of recovery, not promises in a document.
+
+Preserve evidence from the failed release. Keep its manifest, logs, affected predictions, and incident timeline under the appropriate access controls. Deleting the failed artifact may make the system look cleaner while destroying the ability to explain the incident.
+
+Some issues require more than rollback. If a released dataset included sensitive material, restoring an older model does not recall copies already distributed. If an external tool performed an irreversible action, checkpoint rollback cannot undo it. The operating scope should minimize such consequences, and the incident plan must identify what recovery can and cannot achieve.
+
+After recovery, convert the mechanism into a regression test. The obsolete-device example becomes a version-disambiguation task with both manuals present. The test enters a protected regression suite; its training derivatives remain separately tracked so the team can distinguish prevention learned from data from detection supplied by evaluation.
+
+## Feedback must not consume the evaluation set
+
+User corrections and incident reports can reveal valuable training data. They can also contaminate evaluation if the same examples are repeatedly used to tune and score the model. Establish a feedback admission process rather than appending all interactions to the next training corpus.
+
+Record source, consent or applicable permission, privacy review, task family, revision, and whether the example has served as an evaluation item. A corrected response may require independent verification; user feedback is informative but not automatically ground truth. A malicious user can submit plausible corrections that introduce systematic errors.
+
+Separate development feedback, training candidates, fixed regression tests, and a protected final evaluation. A regression test intentionally reused after every change is useful for catching known failures, but its score is not a fresh estimate of generalization. Maintain new sampled tasks or a held-out rotating evaluation for that purpose.
+
+Generated variants inherit ancestry. Translating a protected test question or asking a teacher to paraphrase it does not make it independent training material. Exclusion applies to the family according to the project's policy. The lineage introduced during acquisition remains useful at the final stage of the course.
+
+Feedback also changes the target population. If early users mostly submit calculation errors, an unbalanced correction corpus can overemphasize arithmetic and reduce broader explanatory quality. Treat admitted feedback as a new source with measured coverage, mixture weights, and limitations. The lifecycle returns to corpus design rather than bypassing it.
+
+## Assemble the final package
+
+The final submission should allow a reviewer to move from the claim to evidence without guessing which files matter. Provide a short entry document with the research question, main result, exact reproduction path, resource requirements, and limits. Link the complete technical report and artifact inventory from it.
+
+The package includes source and corpus manifests, data documentation, tokenizer and serialization contracts, training configurations, checkpoints or access instructions, generation and verifier receipts where used, evaluation questions where distributable, prediction ledgers, grader code, uncertainty analysis, model and system cards, a threat-test report, and a recovery rehearsal. Restricted artifacts remain represented by identities and access conditions rather than disappearing from the graph.
+
+Every advertised command should identify inputs and expected outputs. For the provided fixture, the three commands above demonstrate a passing release, a dependency failure, and a behavior failure. For a real project, provide separate commands to validate artifacts, rerun inference, regrade saved predictions, summarize results, and exercise rollback. Test them from a clean environment and record actual runtime and hardware.
+
+Dependency setup belongs in a lock file or an equivalently pinned environment description. Avoid relying on an author's shell history, untracked notebook state, or a library's latest release. Download steps should verify expected identities and explain which network access is required. Credentials remain outside the package and are requested only for documented services.
+
+The main result table should contain the baseline, the selected intervention, the most informative ablation, uncertainty, and cost under matched conditions. An appendix can include exploratory variants. Preserve raw per-example outcomes so another person can recompute the aggregate and investigate the largest failures.
+
+Finally, include one explicit falsification attempt: an experiment or stress test designed to challenge the preferred explanation. Perhaps the benefit disappears on newer manuals, longer inputs, or a low-resource language. A clear boundary is more useful than a claim stretched beyond its evidence.
+
+## Defend the project in eight minutes
+
+Open with the task and the single main claim. Show one representative input and the output that counts as success. Then show the baseline and intervention, the dependency chain, the paired result with uncertainty, and the cost. Spend time on one failure that changed the system or narrowed the claim.
+
+Do not narrate every script in execution order. A reviewer needs to understand why the evidence supports the conclusion. If an implementation detail affects validity—such as loss masking, source-family splitting, a changed grader, or a missing recovery state—explain it at the point where it changes the interpretation.
+
+A useful defense sequence is two minutes for the problem and claim, two for data and intervention, two for evaluation and cost, one for a consequential failure, and one for release conditions and the next experiment. The presentation can be short because the complete package carries the supporting detail.
+
+Expect questions that test causal reasoning: Which change caused the gain? Which comparison rules out the strongest confounder? What evidence would reverse the release decision? Which population remains weakly measured? What does the recovery test actually restore? Answer from the artifacts and measured results, not from the intended design alone.
+
+If a result is inconclusive, say what remains uncertain and what experiment would resolve it. This is a legitimate scientific conclusion. A small, honest estimate with a reproducible method is more valuable than a precise-looking score whose denominator, data ancestry, or evaluation protocol cannot be reconstructed.
+
+## A rubric that rewards evidence
+
+The following classroom rubric totals 100 points. It is a constructed grading proposal for this course, not a universal research standard.
+
+| Dimension | Points | Evidence of completion |
+|---|---:|---|
+| Question and controlled comparison | 20 | falsifiable claim, baseline, informative ablation |
+| Data and training integrity | 20 | lineage, exclusions, masks, exposure and compute records |
+| Evaluation and uncertainty | 25 | fixed protocol, per-example outcomes, cohorts, limitations |
+| Reproducibility and release | 20 | runnable commands, verified artifacts, gates and recovery |
+| Explanation and failure analysis | 15 | clear defense, meaningful counterexample, next experiment |
+
+Parameter count and headline benchmark rank earn no independent points. They matter only when they help answer the research question. A project with modest quality can score well if it establishes a careful result and explains its limits; a high score with contaminated evidence cannot substitute for integrity.
+
+For each dimension, distinguish present, executable, and independently checked. A manifest may exist but omit the retrieval index. A reproduction command may exist but fail in a clean environment. A rollback plan may be written but never exercised. The strongest submission closes these gaps with concrete evidence.
+
+Peer review can begin with a narrow handoff: ask another team to validate the manifest and reproduce one table row without verbal help. Record where they get stuck. Those failures reveal hidden assumptions in the artifact more efficiently than polishing the report in isolation.
 
 ## What to remember
 
-1. A checkpoint becomes a research artifact through lineage and reproducible evidence.
-2. The capstone may be small in scale, but it must be complete in method.
-3. Release gates are precommitted decisions, not interpretations after evaluation.
-4. Red-team findings require ownership, remediation, and rollback paths.
-5. The course ends with a defensible data decision, not a benchmark screenshot.
+The course began with capability claims and the model lifecycle. Corpus design then made source populations and acquisition decisions explicit. Extraction and filtering constructed documents; integrity work tracked duplicates, contamination, and privacy; tokenization and sequence construction turned records into exact targets; mixtures and systems determined which updates actually occurred.
+
+Evaluation made success measurable. Continued pretraining, supervised learning, preferences, reasoning supervision, reinforcement learning, synthetic generation, and distillation introduced different ways to change behavior. Each stage added its own assumptions, selection decisions, and evidence requirements.
+
+The final release connects those decisions. A supported claim identifies the data and system that produced it, the protocol that measured it, the uncertainty around it, and the conditions where it should no longer guide deployment. The capstone is complete when another person can inspect that chain, reproduce the promised evidence, and make an informed decision about using the artifact.
 
 ## References

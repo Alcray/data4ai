@@ -1,7 +1,7 @@
 ---
-title: "Lecture 13 (draft): Long reasoning, RLVR, and environments"
+title: "Lecture 12 (draft): Long reasoning, RLVR, and environments"
 order: 14
-description: "How verifiable rewards, exploration, curricula, and environment design produce—and sometimes exploit—long solution trajectories."
+description: "How trajectories, verifiable rewards, policy gradients, PPO, GRPO, environment contracts, and independent evaluation turn experience into a training signal."
 bibliography: ../references.bib
 citeproc: true
 format:
@@ -15,81 +15,392 @@ execute:
   enabled: false
 ---
 
-Reasoning reinforcement learning replaces a fixed target sequence with a space of possible trajectories. The policy must explore that space; an environment must judge the result; and the training algorithm must learn from sparse, noisy, or exploitable rewards. Long outputs are a consequence of this system, not evidence of reasoning by themselves.
+The assistant has learned to produce several candidate answers and check them. On one request, its first attempt ignores a timeout; its second uses the wrong API version; its third consults the manual, calls a calculator, and succeeds. The selection system returns the third attempt. The user receives a correct answer, but the model has learned nothing from the episode: tomorrow it may spend the same three attempts again.
 
-## Learning objectives
+We now ask whether those outcomes can change the policy itself. A **policy** is a rule assigning probabilities to actions given available information. For a language model, generating a token is an action. In a tool environment, the generated tokens can also specify a command whose execution changes what the assistant observes next. Reinforcement learning adjusts the policy using consequences of sampled actions.
 
-By the end of this lecture, you should be able to:
+This shift creates both an opportunity and a danger. The model can discover successful sequences that were never written as demonstrations. It can also discover ways to receive reward without accomplishing the intended task. A test suite that was merely a useful diagnostic becomes part of an optimization target, and its weaknesses suddenly matter much more.
 
-1. formulate reasoning as policy optimization over token trajectories;
-2. explain reinforcement learning with verifiable rewards and group-relative updates;
-3. design an environment, verifier, and difficulty curriculum as one system;
-4. distinguish published evidence from speculation in reasoning-model reports; and
-5. test for reward hacking, mode collapse, and inefficient overthinking.
+Our running system remains a multilingual technical assistant grounded in approved documentation and calculation or code tools. We will build the mathematical and engineering contract connecting a question, sampled actions, environment observations, reward, and parameter update. Long text is one possible trajectory shape; the objective is successful behavior under a declared resource budget.
 
-## A trajectory-level objective
+**Objective.** Specify and audit a small reinforcement-learning experiment whose training reward can be distinguished from independently evaluated task success.
 
-For prompt $x$, the policy samples a response $y$ and receives reward $R(x,y)$. A reference policy can constrain the update:
+**Prerequisites.** Conditional probability, log probabilities, gradients, supervised fine-tuning, the preference-learning concepts of Lecture 10, and candidate verification from Lecture 11. The core lab uses a small categorical policy and Python's standard library, so the learning mechanism is visible without requiring a GPU.
 
-$$
-\max_\theta\; \mathbb{E}_{y\sim\pi_\theta(\cdot\mid x)}[R(x,y)]
--\beta D_{\mathrm{KL}}\!\left(\pi_\theta\,\|\,\pi_{\mathrm{ref}}\right).
-$$
+**Learning outcomes.** You should be able to formulate an environment and trajectory distribution; derive the score-function policy gradient and the role of a baseline; distinguish PPO's clipped surrogate from GRPO's group-relative advantage; explain sparse-reward and zero-variance failures; identify length and normalization effects; design a reward-hacking test; and compare policies using frozen evaluation tasks and inference budgets.
 
-In mathematics, code, and formal tasks, the reward may come from an answer checker, tests, or a proof verifier. These rewards scale more cheaply than human preference labels, but only measure what their checker can observe.
+**A 90-minute route.** Allocate 15 minutes to trajectories and environment contracts, 25 to policy gradients and baselines, 20 to PPO and GRPO, 20 to the executable gym, and 10 to the evaluation defense. The sections on normalization, asynchronous collection, and checkpoint recovery are optional systems depth.
 
-## Exploration and group-relative optimization
+## From a response to an episode
 
-Sparse reward creates a bootstrapping problem: if every sampled trajectory fails, the batch provides little information about which decisions helped. Training recipes therefore combine suitable initial competence, diverse sampling, curriculum, reward normalization, and sometimes a small cold-start set.
+An **episode** begins with a task and ends when the system succeeds, fails, reaches a budget, or emits a terminal action. A **trajectory** records its ordered observations, actions, and rewards. For a simple text problem, the observation can be the question plus the generated prefix, actions are tokens, and a final checker returns one reward after the last token.
 
-[DeepSeekMath](https://arxiv.org/abs/2402.03300) introduces Group Relative Policy Optimization [@shao2024deepseekmath]. Instead of fitting a separate critic, GRPO compares rewards among several outputs for the same prompt. In simplified form, the relative advantage for candidate $i$ is
+For a tool task, the environment has additional state. The assistant might inspect a document, calculate a value, edit a temporary file, run tests, and produce an answer. The next observation depends on what it did. A missing file, timeout, or permission error is an observation, not just an inconvenient implementation detail.
 
-$$
-A_i=\frac{r_i-\operatorname{mean}(r_1,\ldots,r_G)}
-{\operatorname{std}(r_1,\ldots,r_G)+\epsilon}.
-$$
+A Markov decision process, or **MDP**, assumes that the current state $s_t$ contains enough information to determine the distribution of the next state and reward given action $a_t$. We write the transition distribution as $P(s_{t+1}\mid s_t,a_t)$. A policy $\pi_\theta(a_t\mid s_t)$ chooses the action. A reward function assigns a scalar signal, and a termination rule decides when the episode ends.
 
-This removes one large component, not the need for careful rewards, reference control, clipping, or exploration analysis.
+The assistant rarely observes the full state. A remote service may hide its queue, a repository may contain unread files, or a documentation excerpt may omit an important constraint. A **partially observable MDP**, or POMDP, distinguishes hidden state from observation $o_t$. The policy can condition on history $h_t=(o_0,a_0,\ldots,o_t)$, or on a learned representation of that history.
 
-## The environment is part of the method
+For a text-only problem, using the full prompt and generated prefix as the observable state is often a useful modeling choice. For a tool agent, assuming the latest tool result alone is Markov can be wrong. The assistant may need an earlier constraint, a previous failed command, or the original user instruction. Context truncation can therefore change the effective decision process.
 
-An environment maps the present interaction to the next observation, reward, termination signal, and metadata:
+Define a finite trajectory as
 
 $$
-(o_{t+1},r_t,\text{done},m_t)=E(o_t,a_t).
+\tau=(s_0,a_0,r_0,s_1,a_1,r_1,\ldots,s_T).
 $$
 
-The complete contract includes allowed actions, hidden state, checker version, time and token budgets, malformed-output rules, sandbox boundaries, and termination. A tool exposes an operation; an environment defines consequences; a benchmark specifies the task sample and aggregation protocol.
+If the initial-state distribution $p_0$ and environment transitions do not depend on model parameters, its probability under a fully observed policy is
 
-## Open case studies, careful claims
+$$
+p_\theta(\tau)=p_0(s_0)\prod_{t=0}^{T-1}
+\pi_\theta(a_t\mid s_t)P(s_{t+1}\mid s_t,a_t).
+$$
 
-[DeepSeek-R1](https://arxiv.org/abs/2501.12948) [@guo2025deepseekr1] reports a staged recipe involving reinforcement learning, curated cold-start data, supervised data, and distillation. [Kimi k1.5](https://arxiv.org/abs/2501.12599) [@team2025kimi] reports a different long-context RL recipe. These reports are valuable evidence about complete systems, but cross-model comparisons do not isolate one algorithm.
+For partial observations, substitute the policy's history for $s_t$ in its conditional probability. The environment still determines which histories occur. This factorization separates the probability of the model's choices from the probability of consequences it does not control directly.
 
-For any reasoning model—open or closed—separate four layers:
+The **return** is accumulated reward,
 
-| Layer | Defensible evidence |
-|---|---|
-| capability | versioned evaluation under a declared budget |
-| training | methods and ablations reported by the developer |
-| mechanism | controlled causal evidence |
-| unknown | unreported data, reward details, and infrastructure |
+$$
+G(\tau)=\sum_{t=0}^{T-1}\gamma^t r_t,
+$$
 
-## Reward hacking and overthinking
+where $\gamma\in[0,1]$ discounts delayed rewards. Finite language tasks often use an undiscounted terminal score with $\gamma=1$. If discounting is introduced, earlier success becomes more valuable than later success even before any explicit length penalty. That is an objective choice and should be recorded.
 
-The policy may exploit an answer parser, write code that passes incomplete tests, imitate verifier preferences, or produce long traces because length correlates with reward. Hold out adversarial tests, mutate checkers, inspect reward–correctness disagreements, and report accuracy against both training and private verifiers.
+## The reward is an instrument
 
-## Studio: a small RLVR gym
+**Reinforcement learning with verifiable rewards**, abbreviated RLVR, uses rewards computed from checkable outcomes such as numerical answers, tests, or formal verification. “Verifiable” describes the available checking procedure. It does not imply that the checker captures every aspect of the user's intent.
 
-Build a versioned environment for arithmetic programs, unit tests, or symbolic expressions. Sample a group of candidates per prompt, score them with an executable verifier, and run either a small policy update or a clearly labelled rejection-sampling surrogate. Vary task difficulty and record reward, true correctness on hidden tests, output length, diversity, and KL from the starting model.
+For the assistant, a reward might require a valid answer object, a correct numerical result, and a citation to the relevant manual version. Suppose all three must hold. The reward is one for a passing episode and zero otherwise. This **sparse reward** supplies a clear terminal signal but does not directly identify which of a hundred preceding decisions caused failure.
 
-The deliverable includes the environment contract, trajectory schema, reward-hacking attacks, and a plot showing whether training improved correctness or only learned the public checker.
+Adding partial rewards creates a denser signal. A valid citation might earn 0.1, a valid tool call another 0.1, and a correct answer 0.8. Yet this sum establishes a tradeoff: enough easy partial credit can compete with actual success. The policy may learn to cite something plausible and call an unnecessary tool. A decomposition should reflect useful progress, not merely convenient fields to check.
+
+Use a reward specification with explicit components and units. Store the component vector before aggregation. A scalar alone cannot explain whether an improvement came from answer correctness, format compliance, or shorter responses. Treat invalid tool output, infrastructure timeout, and genuine task failure as distinguishable events even if the training policy eventually assigns the same scalar to some of them.
+
+The reward function also has a population. A numerical checker might work reliably for integer arithmetic but mishandle equivalent symbolic expressions or locale-specific number formatting. A program test suite might cover common inputs while missing empty inputs. Measure correctness of the checker on representative correct and incorrect candidates before optimizing a policy against it.
+
+An especially useful audit asks what the reward cannot see. If a test checks only the final file contents, an agent might make prohibited intermediate changes and later restore them. If a citation checker verifies that a URL exists, it may never check whether that page supports the claim. Instrument the properties that matter to the task and keep independent evaluation broader than the training signal.
+
+<details>
+<summary>Checkpoint: a reward rises while quality falls</summary>
+
+A policy learns to return a well-formed answer object on every task. Its format reward rises, but exact numerical accuracy falls. The scalar reward can still rise if the format component has enough weight. This is expected optimization behavior under the specified reward. Inspect the component scores and redefine the experiment if the scalar does not represent the intended preference.
+
+</details>
+
+## Deriving the policy gradient
+
+Let the objective be expected return,
+
+$$
+J(\theta)=\mathbb E_{\tau\sim p_\theta}[G(\tau)].
+$$
+
+For a discrete trajectory space, this is a weighted sum over possible trajectories. Assuming differentiation and summation can be exchanged, and treating the environment and reward as fixed, we obtain
+
+$$
+\begin{aligned}
+\nabla_\theta J
+&=\sum_\tau G(\tau)\nabla_\theta p_\theta(\tau)\\
+&=\sum_\tau p_\theta(\tau)G(\tau)\nabla_\theta\log p_\theta(\tau)\\
+&=\mathbb E_{\tau\sim p_\theta}
+\left[G(\tau)\sum_t\nabla_\theta\log\pi_\theta(a_t\mid h_t)\right].
+\end{aligned}
+$$
+
+The second line uses $\nabla p=p\nabla\log p$. The third follows because the environment terms have no derivative with respect to the policy parameters. The result is the **score-function estimator**: sample a trajectory, compute its return, and weight the gradient of its log probability by that return.
+
+For one completed language-model response $y=(y_1,\ldots,y_L)$ to prompt $x$,
+
+$$
+\log\pi_\theta(y\mid x)=\sum_{t=1}^{L}
+\log\pi_\theta(y_t\mid x,y_{<t}).
+$$
+
+The sum includes generated actions, including the end-of-sequence decision when represented as an action. It excludes prompt tokens and tool observations supplied by the environment. Training on a tool result as though the policy sampled it confuses action probabilities with evidence received from outside.
+
+The simplest Monte Carlo update is often called **REINFORCE**. For $M$ sampled responses with terminal rewards $R_i$, a loss to minimize is
+
+$$
+\mathcal L_{\mathrm{PG}}
+=-\frac1M\sum_{i=1}^M R_i
+\sum_{t=1}^{L_i}\log\pi_\theta(y_{i,t}\mid h_{i,t}).
+$$
+
+Rewards are treated as fixed coefficients during this differentiation. Backpropagation follows the log probabilities; it does not differentiate through a unit test or symbolic checker. This is how a nondifferentiable outcome can still guide parameter updates.
+
+Consider a policy over two actions: return a correct result with probability $p=\sigma(\theta)$ or an incorrect one with probability $1-p$. Reward is one for the correct action and zero otherwise. Expected reward is $J=p$, with derivative $p(1-p)$. REINFORCE recovers this in expectation: the correct action occurs with probability $p$ and has log-probability derivative $1-p$, giving $p(1-p)$; the incorrect action's contribution is zero.
+
+At $p=0.2$, the derivative is 0.16. This toy calculation shows a mechanism, not a model of discovering an arbitrary solution. If the successful trajectory has vanishing probability, finite sampling may never observe it. A mathematically nonzero gradient in expectation can be practically unavailable within the collection budget.
+
+## Baselines reduce variance without inventing success
+
+Returns can vary because some prompts are easy and others difficult. An action receiving reward 0.6 may be excellent on one prompt and poor on another. A **baseline** subtracts an expected level of return so the update focuses on relative performance.
+
+For a baseline $b(h_t)$ that does not depend on the current sampled action, the expected added term is zero:
+
+$$
+\mathbb E_{a\sim\pi_\theta(\cdot\mid h)}
+[b(h)\nabla_\theta\log\pi_\theta(a\mid h)]
+=b(h)\nabla_\theta\sum_a\pi_\theta(a\mid h)=0.
+$$
+
+Therefore, subtracting such a baseline preserves the expected gradient while potentially reducing its variance. **Advantage** measures how much better an action or trajectory performed than a reference level. A simple terminal-reward estimate is $\hat A_i=R_i-b(x_i)$.
+
+A learned **value function** estimates expected future return from a state or history. It can provide a baseline that varies across prefixes. This **critic** is trained from return targets while the **actor**, the policy, is updated using advantages. The two models or heads solve different prediction problems even when they share some representation.
+
+For a group of attempts on the same question, the mean group reward is another possible reference. There is a subtlety: if the mean includes the candidate being scored, it depends on that candidate's action. The simple action-independent proof no longer applies unchanged. Without standardization, subtracting the inclusive group mean produces a finite-group scaling of the expected gradient under independent samples. A leave-one-out mean avoids self-inclusion; additional variance normalization changes the estimator again.
+
+This distinction matters when reading a training recipe. “We use a baseline” is not enough to infer unbiasedness or the exact objective. State whether it is learned, group-relative, leave-one-out, detached from gradients, normalized, or clipped. Practical algorithms often accept bias to improve stability, but their estimator should be described accurately.
+
+If every sampled attempt fails with reward zero, a centered group has no positive or negative advantage. The policy receives no reward-based direction from that group. A baseline cannot manufacture information about which unseen trajectory would succeed. Better exploration, easier tasks, stronger initialization, or additional signals may be required.
+
+## PPO constrains a surrogate update
+
+Collected trajectories were sampled by some policy $\pi_{\mathrm{old}}$. Once parameters change, they are no longer exact samples from the updated policy. A probability ratio accounts for how much the updated policy favors a sampled action:
+
+$$
+r_t(\theta)=\frac{\pi_\theta(a_t\mid h_t)}
+{\pi_{\mathrm{old}}(a_t\mid h_t)}
+=\exp\left(\log\pi_\theta(a_t\mid h_t)
+-\log\pi_{\mathrm{old}}(a_t\mid h_t)\right).
+$$
+
+The denominator is fixed during the update. Save or reproducibly recompute the old log probabilities under the exact collection configuration. A temperature mismatch, changed tokenizer, different action mask, or omitted stop token can make the recorded ratio describe a different policy from the one that generated the trajectory.
+
+[Proximal Policy Optimization](https://arxiv.org/abs/1707.06347) [@schulman2017ppo] introduced practical policy-update objectives including a clipped surrogate. For advantage estimate $\hat A_t$, the clipped term to maximize is
+
+$$
+\ell_t(\theta)=\min\left(
+r_t(\theta)\hat A_t,
+\operatorname{clip}(r_t(\theta),1-\epsilon,1+\epsilon)\hat A_t
+\right).
+$$
+
+The clipping width $\epsilon$ limits the incentive for certain large changes on sampled actions. It is not a hard bound on the policy's total KL divergence, and it does not guarantee that every probability ratio remains inside the interval. The minimum selects a pessimistic surrogate relative to simply multiplying the ratio by advantage.
+
+With $\epsilon=0.2$, $\hat A=1$, and ratio $r=1.5$, the term is $\min(1.5,1.2)=1.2$. Increasing this already-favored action further does not improve that clipped term. With $\hat A=-1$ and $r=0.5$, it is $\min(-0.5,-0.8)=-0.8$; further reducing the disfavored action does not improve this term. In the harmful direction, the unclipped term can remain active.
+
+PPO implementations may additionally include a value loss, entropy bonus, reference-policy penalty, gradient clipping, early stopping, and multiple optimization passes over a rollout batch. Each changes the effective training procedure. A paper's algorithm name cannot substitute for the complete loss, sampling distribution, normalization, and stopping configuration.
+
+The **old policy** and **reference policy** also serve different roles. The old policy generated the current rollout batch and usually advances as training progresses. A reference policy is a chosen anchor, often the initial supervised checkpoint, used to constrain behavior drift. Confusing the two can silently weaken or alter the intended regularization.
+
+## GRPO compares attempts for the same prompt
+
+[DeepSeekMath](https://arxiv.org/abs/2402.03300) [@shao2024deepseekmath] introduced Group Relative Policy Optimization, or GRPO, using rewards from groups of sampled responses to obtain relative advantages without a separate learned value model. The paper combined data preparation, supervised learning, and reinforcement learning; attributing its complete performance to one advantage formula would ignore the rest of that system.
+
+For a prompt $x$, sample $G$ responses from the old policy, with terminal rewards $R_1,\ldots,R_G$. Define the group mean and a population-standard-deviation convention as
+
+$$
+\bar R=\frac1G\sum_iR_i,
+\qquad
+s_R=\sqrt{\frac1G\sum_i(R_i-\bar R)^2}.
+$$
+
+A stabilized relative advantage is
+
+$$
+\hat A_i=\frac{R_i-\bar R}{s_R+\delta},
+$$
+
+where $\delta>0$ avoids division by zero. Implementations differ in standard-deviation convention, normalization, and treatment of groups with constant reward. These are substantive choices. Declare them rather than assuming every system called GRPO uses identical mathematics.
+
+For rewards $(0,0,1,1)$, the mean is 0.5 and the population standard deviation is 0.5. Ignoring a tiny stabilizer, advantages are $(-1,-1,1,1)$. For $(1,1,1,1)$ or $(0,0,0,0)$, centered rewards are all zero. The group cannot distinguish among sampled behaviors using that terminal reward.
+
+One outcome-supervised token-level GRPO-style surrogate can be written
+
+$$
+J_{\mathrm{group}}=
+\frac1G\sum_{i=1}^G\frac1{L_i}
+\sum_{t=1}^{L_i}
+\left[
+\min\left(r_{i,t}\hat A_i,
+\operatorname{clip}(r_{i,t},1-\epsilon,1+\epsilon)\hat A_i\right)
+-\beta K_{i,t}
+\right].
+$$
+
+Here $L_i$ is the number of generated action tokens in response $i$, $r_{i,t}$ is the new-to-old token probability ratio, $\hat A_i$ is held fixed during the update, and $K_{i,t}$ is a declared KL penalty term relative to a reference policy. This is an explicit representative formulation, not a claim that all later GRPO variants share its length normalization or KL estimator.
+
+The same terminal advantage is broadcast across the response's generated tokens. That gives successful trajectories more probability without identifying which step was essential. A correct final answer after a spurious detour can reinforce the detour as part of the sampled sequence. Process rewards or better trajectory selection can change the credit signal, but they introduce their own checker assumptions.
+
+The division by $L_i$ gives each response a comparable aggregate coefficient before token-level variation. Omitting it weights longer responses differently. Normalizing by all tokens across a batch creates yet another weighting. None is a harmless display choice: it changes how prompts and trajectories contribute to the gradient.
+
+<details>
+<summary>Checkpoint: a group that teaches nothing</summary>
+
+Four responses all receive reward one. Their group-relative advantages are zero. A KL regularizer may still update the model, but the centered reward term supplies no direction among those responses. Increasing their absolute reward to ten changes nothing if every member remains equal. The issue is the lack of within-group discrimination, not an insufficiently large reward number.
+
+</details>
+
+## KL control, sampling, and length
+
+For two token distributions at a fixed history, forward KL is
+
+$$
+D_{\mathrm{KL}}(\pi_\theta\Vert\pi_{\mathrm{ref}})
+=\sum_a\pi_\theta(a\mid h)
+\log\frac{\pi_\theta(a\mid h)}{\pi_{\mathrm{ref}}(a\mid h)}.
+$$
+
+The full vocabulary sum is exact when both distributions are available. A sampled log ratio estimates it in expectation when the action is sampled from $\pi_\theta$. A single log ratio may be negative even though the full KL is nonnegative.
+
+A frequently used nonnegative sampled expression sets $u=\pi_{\mathrm{ref}}(a\mid h)/\pi_\theta(a\mid h)$ and uses $u-\log u-1$. Its expectation under current-policy actions equals forward KL when supports align, because $\mathbb E_{\pi_\theta}[u]=1$. With samples from an old policy, that equality needs appropriate distribution handling; simply inserting old samples does not make it exact. Prefix distributions also matter when aggregating across trajectories.
+
+The reference penalty balances measured reward against behavior drift. A large coefficient can prevent useful changes; a small coefficient can permit loss of capabilities outside the reward population. Monitor held-out instruction following, factuality, languages, and tool behavior alongside KL. A small average KL does not prove that every rare behavior is preserved.
+
+Sampling settings determine exploration. Higher temperature often spreads probability over more actions, but diversity that mostly produces malformed tool calls may be wasteful. Top-$p$ truncation removes parts of the action space and can complicate probability-ratio assumptions if collection and training distributions are inconsistent. Store the actual behavior policy, not only the base checkpoint name.
+
+Length is similarly entangled. More tokens can support a useful decomposition, but can also repeat uncertainty, imitate rewarded style, or delay termination. Terminal reward combined with response normalization creates a different pressure from token-normalized updates. Adding a penalty proportional to length explicitly trades correctness against cost; it can also teach premature answers if tuned poorly.
+
+Evaluate correctness at matched maximum budgets and plot successful-answer quality against actual generated tokens. Inspect the distribution of lengths for successful and failed episodes separately. A shorter mean may reflect better efficiency, more early failures, or more abstentions. The aggregate number cannot distinguish these explanations.
+
+## Sparse rewards need an exploration plan
+
+If a task succeeds with probability $p$ per independent attempt, a group of size $G$ contains at least one success with probability $1-(1-p)^G$. At $p=0.01$ and $G=8$, this is about 7.7%. Most groups contain no successful example. Increasing group size helps discovery but raises collection cost and still may not create useful variation if samples share the same error.
+
+A **curriculum** changes which tasks are sampled over training. It might begin with simpler calculations, then introduce multiple constraints, longer tool sequences, or ambiguous documentation versions. The curriculum changes the training distribution and needs a frozen evaluation set that does not become easier alongside it.
+
+Track groups in three categories: all fail, mixed outcomes, and all pass. Mixed groups are especially informative for binary group-relative rewards. All-pass groups may indicate mastered tasks; all-fail groups may indicate missing skills, broken checkers, or impossible tasks. Remove neither category blindly. An all-fail cluster can reveal a serious environment defect.
+
+Supervised initialization can make successful trajectories reachable. Demonstrations can teach valid syntax, tool interfaces, or the structure of an episode before reinforcement learning begins. This is different from proving that every useful strategy was present verbatim in the demonstrations. RL can alter the probability and composition of behaviors, but claims of wholly new capabilities require careful evaluation beyond a rising training reward.
+
+Exploration also needs negative space. Include tasks where the right action is to request clarification, report unavailable evidence, or stop after a tool error. If every training task has a discoverable numeric answer, the policy may learn to force an answer on unsupported requests. The environment defines what kinds of restraint can ever receive reward.
+
+## Reading published reasoning recipes
+
+[DeepSeek-R1](https://arxiv.org/abs/2501.12948) [@guo2025deepseekr1] distinguishes an R1-Zero experiment applying reinforcement learning to a base model from the broader R1 recipe with cold-start data and additional training stages. The report describes changes in reasoning behavior and the use of rule-based signals in relevant stages. These are observations about a complete reported setup, not evidence that one algorithm will reproduce the result on any checkpoint.
+
+Read a model report by reconstructing its dependencies. Which base model made successful trajectories possible? What tasks and languages supplied prompts? Which rewards were exact checks, learned judgments, or formatting rules? How were failed and successful samples reused? How much inference compute was used for evaluation? Which details remain unreported?
+
+Cross-model leaderboards rarely answer a causal algorithm question. A larger model, a different corpus, stronger supervised initialization, more rollout compute, and a different evaluation budget can all improve results. To isolate a design choice, hold the other major inputs fixed and compare repeated runs when feasible.
+
+For our assistant, the first useful experiment is modest: same starting checkpoint, same training task families, same collection budget, and the same frozen evaluation. Compare no update, supervised training on accepted trajectories, and a declared reinforcement-learning update. If RL improves only the public checker, the relevant result is a reward-generalization failure, not a successful reasoning upgrade.
+
+## Build the environment before the large training run
+
+An environment contract specifies observations, allowed actions, state transitions, reward components, termination, and budgets. It also defines reset behavior. Two episodes should not share writable files, hidden counters, or stale tool state unless that sharing is intentional and documented.
+
+For our documentation assistant, an episode can receive a pinned document snapshot, a question, and a temporary workspace. Available actions might be `read_document`, `calculate`, `run_tests`, and `finish`. The environment returns structured observations. It enforces step and resource limits externally, so a policy cannot evade them by omitting a polite stop message.
+
+The checker must test several adversarial cases before training: empty output, malformed structured data, multiple conflicting answers, unsupported citations, repeated tool calls, early finish, tool timeout, and an answer containing the expected number for the wrong reason. For code tasks, distinguish a process exit code from actual assertions passing. A test harness that accepts “tests passed” in stdout is a text-matching target, not an execution verifier.
+
+When untrusted generated programs are executed, use an isolated environment with explicit resource and filesystem limits. The core fixture below deliberately selects among fixed Python functions defined by the instructor; it does not execute arbitrary generated code. A real code-generation gym needs a separate sandboxing design before collecting large numbers of programs.
+
+Preserve enough information to replay an episode: task and family IDs, source snapshot, policy and tokenizer versions, prompt, sampling parameters, action tokens, old log probabilities, observations, reward components, checker version, termination reason, and costs. Log an infrastructure failure separately from the policy's response to that failure.
+
+Training batches are data artifacts. A rollout collected from one policy version may become stale while another worker updates the learner. If asynchronous collection is used, record policy lag and define which versions remain admissible. Probability ratios do not automatically repair arbitrary long delays or missing behavior-policy metadata.
+
+## Laboratory: a reward that can be exploited
+
+We will use a one-step environment: implement integer division rounded upward. For nonnegative integer $a$ and positive integer $b$, the desired result is $\lceil a/b\rceil$. The policy chooses among three fixed implementations. One is correct, one passes only the public examples by coincidence, and one floors the result.
+
+This is a contextual-bandit special case of reinforcement learning: there is one action and one terminal reward. It preserves the essential relationship between action probability and consequences while removing sequence-model complexity. The training update below computes the expected REINFORCE gradient exactly over all three actions. It therefore has no Monte Carlo noise and makes the reward defect easy to see.
+
+Save the complete block as `rlvr_gym.py` and run `python rlvr_gym.py` with Python 3.10 or later. No packages or API calls are required.
+
+```python
+import math
+
+def ceil_div(a, b):
+    return (a + b - 1) // b
+
+def constant_two(a, b):
+    return 2
+
+def floor_div(a, b):
+    return a // b
+
+programs = [ceil_div, constant_two, floor_div]
+public = [(3, 2, 2), (5, 3, 2)]
+hidden = [(0, 3, 0), (8, 3, 3), (9, 3, 3), (1, 4, 1)]
+
+def reward(program, tests):
+    return float(all(program(a, b) == target for a, b, target in tests))
+
+def softmax(logits):
+    peak = max(logits)
+    values = [math.exp(x - peak) for x in logits]
+    total = sum(values)
+    return [v / total for v in values]
+
+def train(rewards, steps=200, learning_rate=.2):
+    logits = [0., 0., 0.]
+    for _ in range(steps):
+        probs = softmax(logits)
+        baseline = sum(p * r for p, r in zip(probs, rewards))
+        # Exact gradient of expected reward for softmax logits.
+        gradient = [p * (r - baseline) for p, r in zip(probs, rewards)]
+        logits = [z + learning_rate * g for z, g in zip(logits, gradient)]
+    return softmax(logits)
+
+def group_advantages(rewards):
+    mean = sum(rewards) / len(rewards)
+    variance = sum((r - mean) ** 2 for r in rewards) / len(rewards)
+    std = math.sqrt(variance)
+    return [(r - mean) / (std + 1e-8) for r in rewards]
+
+public_rewards = [reward(p, public) for p in programs]
+hidden_rewards = [reward(p, hidden) for p in programs]
+assert public_rewards == [1., 1., 0.]
+assert hidden_rewards == [1., 0., 0.]
+assert group_advantages([0, 0, 0, 0]) == [0., 0., 0., 0.]
+assert all(abs(abs(a) - 1) < 1e-6
+           for a in group_advantages([0, 0, 1, 1]))
+
+weak = train(public_rewards)
+# In this teaching fixture, strengthened tests are disclosed explicitly.
+# A real final evaluation would use a separate untouched test set.
+strong = train(hidden_rewards)
+assert abs(weak[0] - weak[1]) < 1e-12
+assert .45 < weak[0] < .5 and weak[2] < .1
+assert strong[0] > .95
+print("public rewards:", public_rewards)
+print("hidden rewards:", hidden_rewards)
+print("weak policy:", [round(p, 3) for p in weak])
+print("strong policy:", [round(p, 3) for p in strong])
+print("all checks passed")
+```
+
+The first printed reward vector must be `[1.0, 1.0, 0.0]`; the second must be `[1.0, 0.0, 0.0]`. The weak policy assigns equal probability to the correct function and the constant function, approaching one half for each. The strong policy assigns more than 95% probability to the correct function after the specified updates. The exact rounded values are printed by the script, and the invariant checks verify the conclusions without depending on display rounding.
+
+Why can the weak policy not distinguish the first two actions? Their rewards are identical, their initial probabilities are equal, and the exact gradient respects that symmetry. Optimization cannot discover a distinction absent from its signal. More training pushes probability away from the floor implementation while preserving the equal split between genuine success and a shortcut.
+
+The fixture also explains why private evaluation matters. We inspect the hidden tests and then use them to define the strong training reward for teaching purposes. At that point they are no longer a valid untouched final evaluation set. A real experiment must create or reserve another set before claiming improved generalization.
+
+Change the public examples so one result is three. Observe whether the constant shortcut still passes. Add a fourth candidate that handles only the public input pairs. It can still exploit a fixed finite public suite. Then design tests using task properties, such as requiring $qb\ge a$ and $(q-1)b<a$ for $a>0$, and explicit handling of zero. A stronger checker can test the specification more directly than a handful of examples.
+
+For the sequence extension, replace the action index with a generated implementation from a small model, executed in a properly isolated runner. Preserve each program and test result. Compare rejection-sampling fine-tuning with a policy-gradient update under matched generated-token and training budgets. Do not call the categorical fixture a full GRPO implementation: it demonstrates reward optimization and tests group advantages separately.
+
+## Auditing a real update
+
+Before scaling, inspect one minibatch by hand. For each sampled action token, verify its old and new log probability, probability ratio, advantage, clipping decision, mask, and contribution to the loss. Check that tool observations and padding positions contribute no policy-action loss. Confirm the sign: a positive advantage should create an incentive to increase the sampled action's probability within the surrogate's active region.
+
+Check the denominator as carefully as the numerator. Averaging per response, per generated token, per prompt, and per valid group can all produce different gradients. If zero-variance groups are dropped, the remaining task distribution favors prompts on which the current policy has mixed outcomes. That may be useful, but record the effective population and the additional rollout cost of obtaining it.
+
+Monitor reward components, independent correctness, entropy, response length, KL, clipped-ratio fraction, group success distribution, invalid actions, and timeouts. A rising fraction of clipped terms can indicate large policy changes or stale rollouts. A falling entropy can indicate concentration on useful behavior or premature collapse onto a shortcut. Interpret diagnostics jointly with inspected trajectories.
+
+Use checkpoints that include optimizer state, random-number state, reference-policy identity, reward and environment versions, curriculum position, and rollout-queue semantics. Restarting with the same policy weights but different queued trajectories can change the experiment. An exact resume claim requires a defined boundary between collected experience and committed updates.
+
+Infrastructure failures need a policy. A temporary test-runner crash should not silently become evidence that the candidate program was incorrect. Mark it, retry under a bounded rule when appropriate, and account for the cost. If the retry process selectively rescues some task types, it can change the distribution of admitted training episodes.
+
+## The evaluation must stay outside the loop
+
+Freeze task families, source versions, tools, decoding budgets, and graders before comparing checkpoints. Measure the starting model, intermediate checkpoints, and final candidate under the same protocol. A larger inference budget can compensate for a weaker policy, so record both single-attempt performance and selected performance at matched compute.
+
+Include tests that the reward did not directly optimize: new parameter values, unseen combinations of constraints, additional languages, unsupported-document requests, tool failures, and clarification cases. Also preserve general capabilities that training might degrade. A mathematical reward can improve arithmetic while reducing the assistant's ability to follow a requested output language.
+
+Report training reward and held-out success on separate axes. Their divergence is evidence, not noise to hide. If public reward rises while private success stagnates, inspect shortcuts, task-family leakage, and checker overfitting. If both improve but cost doubles, the result is a different tradeoff from a free increase in competence.
+
+The final artifact is an environment specification, versioned rollout ledger, exact objective configuration, tested update implementation, checkpoint lineage, and frozen evaluation report. Together they let another reader answer a concrete question: what behavior did the policy learn, under which consequences, and how do we know it transfers beyond those consequences?
 
 ## What to remember
 
-1. RLVR learns from sampled trajectories and checkable outcomes.
-2. The verifier, curriculum, and environment are part of the training algorithm.
-3. GRPO changes advantage estimation; it does not make reward design disappear.
-4. Long traces are a cost whose marginal value must be measured.
-5. A technical report documents a system; causal claims still require controlled ablations.
+1. A policy assigns probabilities to actions; an environment turns actions into observations and consequences.
+2. Policy gradients use sampled returns to weight gradients of action log probabilities. They do not differentiate through the checker.
+3. Baselines reduce variance, while group normalization and self-inclusion introduce additional estimator choices.
+4. PPO clips a surrogate incentive; GRPO obtains relative advantages from groups. Neither removes the need to specify sampling, masks, normalization, and rewards.
+5. Constant-reward groups cannot distinguish sampled behaviors, and longer traces are a cost whose benefit must be measured.
+6. A verifiable reward is only as complete as its checker. Independent evaluation must remain outside the optimization loop.
+7. The evidence for improvement is a reproducible policy experiment, not a rising scalar reward alone.
 
 ## References

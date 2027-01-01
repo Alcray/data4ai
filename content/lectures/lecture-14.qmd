@@ -1,12 +1,13 @@
 ---
-title: "Lecture 14 (draft): Synthetic data at scale"
+title: "Lecture 13 (draft): Synthetic data at scale"
 order: 15
-description: "How generation, verification, selection, lineage, and recursive feedback determine whether synthetic data improves a model."
+description: "How seed design, teacher generation, verification, selection, lineage, cost accounting, and independent evaluation determine whether generated data improves a model."
 bibliography: ../references.bib
 citeproc: true
 format:
   html:
     minimal: true
+    html-math-method: mathml
     title-block-style: none
     anchor-sections: false
     link-external-newwindow: true
@@ -14,66 +15,387 @@ execute:
   enabled: false
 ---
 
-Synthetic data is not a substitute for data engineering. It is data engineering with an additional generator in the lineage graph. The central question is not how many examples a model can produce, but which new information survives verification and improves a held-out capability under a fixed training budget.
+The team has approved documentation, a working assistant, and a list of failures. Requests involving one constraint are usually answered correctly. Requests that combine a version difference, a unit conversion, and a timeout often fail. There are only a few reviewed demonstrations of those combinations. Someone proposes generating a million more examples overnight.
 
-## Learning objectives
+By morning, the files are large and the problem looks smaller. Many responses are fluent. Most use the expected structure. But several thousand questions are paraphrases of the same seed, some answers rely on an option absent from the manual, and the judge accepts those answers because the teacher explains them confidently. The corpus has grown much faster than its independent evidence.
 
-By the end of this lecture, you should be able to:
+This is the central engineering problem of synthetic data. Generation creates candidate material. A complete pipeline must establish where that material came from, what it is intended to teach, what checks it passed, what was lost through selection, and whether training on it improves a held-out capability.
 
-1. distinguish task, response, critique, preference, and trajectory synthesis;
-2. design a generate–verify–select pipeline with complete lineage;
-3. measure correctness, diversity, novelty, difficulty, and cost separately;
-4. explain recursive-training and model-collapse risks; and
-5. run a compute-matched downstream ablation of synthetic data.
+Our continuing project is a multilingual technical assistant using approved documentation and calculation or code tools. We will build generated examples around a measured failure distribution, preserve their source families, calculate their real cost, and evaluate them under controlled training budgets. The generator is one component in that system, not an unlimited source of ground truth.
 
-## A production pipeline
+**Objective.** Produce a small, reproducible generated-data release whose lineage, acceptance decisions, coverage, costs, and downstream purpose can be inspected.
 
-```text
-seed tasks → task expansion → candidate solutions → executable or model verification
-    → deduplication → difficulty and diversity sampling → mixture → training → audit
+**Prerequisites.** Corpus acquisition and provenance, family-level deduplication, supervised instruction records, evaluation splits, and verifier limitations. The local laboratory requires only Python's standard library; larger-model generation is an optional extension after the pipeline tests pass.
+
+**Learning outcomes.** You should be able to choose the object being generated, design seed families and prompt versions, separate sampling from selection, derive accepted-yield and cost estimates, audit correlated errors, preserve independent grounding across generations, and design a budget-matched downstream comparison.
+
+**A 90-minute route.** Spend 15 minutes defining the generation objective and seed inventory, 20 on the production and verification pipeline, 15 on yield and cost mathematics, 25 on the executable lineage laboratory, and 15 on designing the downstream ablation. Recursive training, multilingual audits, and scaling experiments provide optional depth.
+
+## What exactly are we generating?
+
+**Synthetic data** is material produced or transformed by a generative process rather than simply recorded from the target phenomenon. The category includes model-written text, simulated trajectories, programmatically generated tasks, translated documents, and combinations of these. The important distinction is not whether a human touched the record. It is which process produced each field and what evidence grounds its meaning.
+
+A task can be human-authored while its answer is model-generated. A question can be generated from a real manual while its numerical answer comes from an exact program. A simulator can generate observations governed by explicit physics while a model chooses actions. Calling the entire record “synthetic” conceals these differences unless field-level provenance remains available.
+
+For the assistant, consider five objects:
+
+| Object | Example | Main risk |
+|---|---|---|
+| Task | Combine a timeout and retry policy | An impossible or underspecified request |
+| Response | Explain the correct configuration | A fluent unsupported claim |
+| Critique | Locate an invalid unit conversion | Incorrect feedback presented as authority |
+| Preference | Rank two candidate answers | Style or position bias replacing correctness |
+| Trajectory | Read, calculate, test, then answer | A simulated observation mistaken for a real one |
+
+Each object has a different verification problem. A correct answer does not make its question representative. A useful critique does not guarantee that a revision fixed the error. A preference label can encode a sensible tradeoff while still accepting a factual mistake shared by both candidates.
+
+The intended training use matters too. Generated exposition can be serialized as ordinary next-token pretraining text. An instruction-response pair can receive response-only supervised loss. Ranked candidates can feed preference optimization. Tool trajectories can teach interaction structure. The generation format alone does not determine the objective.
+
+Before generating, complete a sentence: “This material should improve ___, measured on ___, while keeping ___ fixed.” For our running experiment: generated multi-constraint tasks should improve correctness on held-out documentation-and-calculation families, while keeping the starting checkpoint, loss-bearing training tokens, and evaluation inference budget fixed. That statement is precise enough to guide both generation and evaluation.
+
+## Start with a failure distribution
+
+A **failure distribution** describes which errors occur, how frequently they occur, and under which conditions. It can be estimated from a development evaluation, reviewed user-like tasks, or an environment with known outcomes. It should not be mined repeatedly from the final test set.
+
+Suppose a development audit finds three recurring families: incorrect unit conversions, unsupported combinations of API options, and failure to ask for a missing parameter. These failures call for different data. More arithmetic demonstrations may help the first family, version-grounded examples the second, and answerability or clarification examples the third.
+
+If we generate only successful complete answers, the third family remains invisible. The resulting model may become more fluent at inventing missing details. Data design must include the valid outcome “insufficient information” when the task permits it, with a clear explanation of which additional information is needed.
+
+Construct a seed inventory with stable IDs, source evidence, target skill, language, difficulty, and family membership. A **seed** is the initial item conditioning generation: a task, source passage, schema, program, or reviewed example. A **family** groups records sharing an underlying source or problem structure. Fifty paraphrases of one seed are fifty records but often one independent source family.
+
+The family definition depends on the evaluation claim. For unit-conversion generalization, changing only numbers may preserve the same template family. For factual-document generalization, several questions based on one manual section may share a document family. Keep both relationships when needed rather than forcing every kind of dependence into one ambiguous identifier.
+
+Split families before generation. Assign source families to training, development, or test, then require descendants to inherit the allowed split. A generated paraphrase cannot cross into training merely because its text differs from the original evaluation question. This is an ordinary provenance constraint with unusually many descendants.
+
+For documentation-grounded tasks, pin the source snapshot. A task using version two of a manual and an answer generated from version three form an inconsistent record even if each field looks reasonable independently. Store the exact evidence excerpts passed to the teacher, alongside their source identifiers.
+
+## Design a generation specification
+
+A generation specification defines the teacher, input construction, requested artifact, sampling policy, and output schema. It is an experimental configuration, not just a prompt string. If any of these change, the candidate distribution may change.
+
+The **teacher** is the model supplying generated material. It may be larger than the eventual student, specialized for a domain, or simply convenient to access. A stronger general benchmark score does not guarantee better examples for a particular target skill. Evaluate candidate correctness, diversity, and teaching suitability on a pilot.
+
+The prompt should state the source evidence, required task constraints, output fields, and forbidden unsupported assumptions. It should allow the teacher to report that a requested example cannot be constructed from the available evidence. Otherwise the pipeline can systematically reward fabrication by requiring a complete artifact on every attempt.
+
+For our assistant, one prompt family might request a question that combines two documented constraints and has a numerical answer verifiable by a small program. Another might request a question deliberately missing a required parameter, with a target clarification. These should have separate schemas and acceptance criteria because they teach different behaviors.
+
+A schema can make parsing reliable without making content correct. Requiring fields named `question`, `answer`, `evidence`, and `check` does not prove their relationships. A teacher can provide syntactically valid JSON containing an invented quote. Validate field types first, then validate semantic relationships using independent evidence where possible.
+
+Record the full request that reached the teacher, not only the template name. Template variables, retrieved excerpts, few-shot examples, and system instructions all affect generation. Record the model revision and serving configuration when exposed. If a provider exposes only an unstable alias, preserve the request timestamp and document that exact replay is limited.
+
+The [Self-Instruct method](https://aclanthology.org/2023.acl-long.754/) [@wang2023selfinstruct] demonstrated instruction generation and filtering from seed tasks. It provides an early concrete example of bootstrapping a dataset through model outputs. Its broader lesson is the importance of the whole generation-and-selection process, rather than treating instruction count alone as a measure of useful supervision.
+
+## Sampling creates a candidate distribution
+
+At a token position with teacher logits $z_v$, temperature $T>0$ defines
+
+$$
+p_T(v\mid h)=\frac{\exp(z_v/T)}{\sum_u\exp(z_u/T)}.
+$$
+
+Here $h$ is the current context and $u,v$ range over vocabulary tokens. Larger temperature flattens the distribution relative to smaller temperature. It can increase variation, but it does not directly target useful novelty or correctness. A higher-temperature answer may merely contain more mistakes.
+
+Top-$p$ sampling further restricts the candidate token set using cumulative probability, then renormalizes. Maximum output length and stop sequences truncate trajectories. A retry prompt that asks the teacher to repair invalid JSON changes the conditioning history. All of these are part of the generation policy and should be stored.
+
+The useful diversity measure depends on the goal. If the teacher produces twenty different phrasings of the same explanation, lexical diversity increases while skill coverage may barely change. Ask whether new records introduce distinct constraints, evidence sources, valid solution strategies, failure types, or languages. These are the axes on which the student needs practice.
+
+Generate multiple candidates per seed only when the additional attempts can improve the retained set. Repeatedly sampling a seed that already has many high-quality descendants may be less useful than covering an underrepresented family. Conversely, a difficult but important seed may deserve more attempts if an exact checker can find occasional successful solutions.
+
+A bounded pilot should estimate candidate validity and acceptance by family. If one teacher succeeds on 80% of easy tasks and 5% of difficult tasks, a global average can hide the cost of covering the difficult slice. Select a teacher or sampling configuration based on the desired retained distribution, not only overall throughput.
+
+Cache generated responses using the exact request configuration plus a candidate-slot identifier. Two desired independent attempts at the same prompt should have different slots; otherwise an aggressive cache may return one response twice and falsely inflate sample count. Retrying the same interrupted slot should reuse an existing committed response when available, avoiding duplicate charges and ambiguous ancestry.
+
+## Generation is a transactional pipeline
+
+A useful production sequence is: plan requests, generate candidates, validate structure, run checks, deduplicate, select coverage, serialize for training, and freeze a release. Each stage should produce inspectable artifacts rather than overwriting the only copy of a record.
+
+The plan records which seed, teacher, prompt version, sampling configuration, and candidate slot should be attempted. The response artifact stores raw output and usage information. The validation artifact records parser results and schema failures. Check results identify the verifier version and evidence. Selection records state why a candidate was admitted or rejected. The final corpus lock fixes exact training records and their weights.
+
+This separation makes failures recoverable. If the verifier changes, previously generated candidates can be rechecked without paying to generate them again. If a source is withdrawn, its descendants can be found through lineage. If a parser has a bug, raw responses can be reprocessed instead of silently losing difficult cases.
+
+Use stable IDs and content digests for identity, but distinguish identical bytes from identical meaning. A response digest prevents accidental duplicate storage. A task-family ID tracks ancestry. A semantic duplicate cluster may connect different strings that teach essentially the same example. These identities solve different problems.
+
+Operational statuses also need precision. A request may be planned, started, completed, failed, or committed. A completed response may still be rejected. A rejected response can remain valuable for auditing. Do not use one Boolean named `success` for transport success, parse success, verifier acceptance, and training admission.
+
+Budget exhaustion is a legitimate terminal condition. Record planned and completed work so a release does not imply that every requested family received equal attention. Otherwise early-finishing easy tasks can dominate simply because they produced records before the deadline.
+
+## Verification and selection change the distribution
+
+Let $q(y\mid x)$ be the teacher's candidate distribution and let $A(x,y)\in\{0,1\}$ indicate acceptance. Conditional on seed $x$, the retained response distribution is
+
+$$
+q_{\mathrm{keep}}(y\mid x)
+=\frac{q(y\mid x)A(x,y)}{Z(x)},
+\qquad
+Z(x)=\sum_yq(y\mid x)A(x,y).
+$$
+
+The normalizing factor $Z(x)$ is the acceptance probability for that seed. The conditional retained distribution is defined only when $Z(x)>0$; a seed with zero acceptance produces no retained distribution under this process. This equation shows why the filter is part of the dataset's definition. Two projects using the same teacher and prompt can produce different corpora because they admit different outputs.
+
+If every seed receives the same number of attempts, seeds with higher $Z(x)$ contribute more retained examples. A filter can therefore improve per-record correctness while making the corpus easier, less multilingual, or less diverse. To obtain a target retained mixture, generation allocation and post-selection quotas may need to compensate for unequal acceptance.
+
+Consider two equally common task families. The teacher passes the checker on 80% of simple tasks and 20% of composite tasks. Equal attempted counts produce an accepted corpus that is 80% simple and 20% composite. The intended 50–50 mix has disappeared even though no explicit mixture weight was changed.
+
+One remedy is to cap retained examples per family and spend more attempts on underfilled families. Another is to weight the admitted records during training. Each has costs. Repetition of a few hard examples is not equivalent to obtaining many independent hard examples. Report both retained family coverage and actual training exposure.
+
+Executable checks are strong when their contract matches the task. A calculator can verify a numeric expression; unit tests can test a program; a proof checker can validate a formal derivation. Yet each can accept an answer based on an incorrect problem interpretation. Store which properties were checked, not just the word `verified`.
+
+For open-ended explanations, model judges and human review may be necessary. Use a rubric that separates factual support, completeness, instruction compliance, and clarity. Judge position, verbosity, teacher style, and shared factual errors can all affect labels. Blind the judge to unnecessary teacher identity and randomize pair order when comparing responses.
+
+Audit the four cells: accepted-correct, accepted-wrong, rejected-correct, and rejected-wrong. Precision among accepted examples matters for target quality; false rejections matter for coverage. A filter that rejects valid minority-language responses may make a clean-looking corpus systematically unrepresentative.
+
+<details>
+<summary>Checkpoint: the filter improved precision</summary>
+
+A checker raises accepted precision from 80% to 95%, but removes nearly every example using an uncommon valid algorithm. The result may be valuable for some training objectives and harmful for others. Precision alone does not establish a better corpus. Inspect retained strategies, task families, languages, and downstream performance under a fixed training budget.
+
+</details>
+
+## Correlated errors survive agreement
+
+Two teachers can agree because they independently solved the problem, because both copied the same source, or because both share a common misconception. Agreement does not identify which explanation applies. A second teacher is most useful when it adds different evidence, competence, or failure modes.
+
+For the assistant, ask one system to solve a calculation and another to execute a program expressing the constraints. The latter introduces an external computational check, although the translation from prose to program still needs validation. Asking two similar models to write plausible prose may provide less independent evidence.
+
+A generated reference answer can also contaminate its own judge. If the judge sees the teacher's answer before forming its assessment, it may anchor on that answer. If the judge is instructed to verify only whether the response matches a teacher-supplied solution, a shared false solution becomes a stable accepted target.
+
+Separate source-grounded evidence from model-derived suggestions. A manual states the API limit. A teacher proposes an interpretation. A calculator evaluates an expression. A reviewer approves a complete record. These are distinct nodes in a provenance graph. A later audit should be able to discover that a label ultimately depended only on a teacher's unsupported claim.
+
+Diversity in model names is not enough. Models can share training corpora, distillation ancestry, architecture families, or prompts. Where possible, combine different kinds of checks and preserve independent human-reviewed or environment-grounded data. Statistical independence is rarely perfect, but the evidence can still be made materially less circular.
+
+## Correctness, difficulty, novelty, and diversity
+
+These four words are often collapsed into “quality,” yet they measure different properties. **Correctness** concerns whether a target satisfies its task. **Difficulty** concerns how challenging it is for a specified solver under a specified budget. **Novelty** concerns its difference from a comparison set. **Diversity** concerns variation across a collection.
+
+A correct example can be redundant. A novel example can be nonsense. A difficult example can be unlearnable by the current student because it assumes missing prerequisites. A diverse set can contain mostly wrong answers. Score these dimensions separately before defining a selection policy.
+
+Difficulty is model-dependent. A large teacher may find a task trivial while the student fails on every attempt. A student failure does not prove the task is educationally useful; it may be malformed or outside the intended scope. Combine solver performance with validation of the task and its prerequisite structure.
+
+One useful selection strategy maintains a mixture of mastered, learnable, and challenging examples. Easy cases support stable interfaces and basic skills. Intermediate cases provide room for improvement. Hard cases test coverage and may require additional scaffolding. The proportions should be justified by development experiments, not borrowed as universal constants.
+
+Measure novelty against both training and evaluation inventories. A near-duplicate of a training seed may still be useful augmentation, but count it as such. A near-duplicate of an evaluation item threatens the measurement. Translations and parameter substitutions retain ancestry even when lexical overlap is low.
+
+For multilingual examples, distinguish native tasks, translated tasks, and independently generated tasks in the target language. Translation can preserve a reasoning structure while altering units, conventions, politeness, or ambiguity. A generated sentence that passes language identification may still use unnatural technical terminology. Include reviewers or task checks appropriate to each language rather than treating English acceptance as a universal template.
+
+## Calculate yield before buying scale
+
+**Yield** is useful output obtained per attempted input or unit of work. In this setting it may mean accepted records, unique task families, or retained training tokens. State the unit; a large token yield can come from long repetitive responses with little additional coverage.
+
+Suppose $N$ requests are planned. Let $p_g$ be the probability that a request completes with a parseable candidate, $p_{v\mid g}$ the probability that a parseable candidate passes verification, $p_{u\mid vg}$ the probability that a passing candidate survives deduplication and coverage selection, and $\bar\ell$ the mean retained loss-bearing token length. An approximate planning estimate is
+
+$$
+\widehat T=N\hat p_g\hat p_{v\mid g}\hat p_{u\mid vg}\hat{\bar\ell}.
+$$
+
+The probabilities are conditional, so the multiplication does not assume independence between stages. It estimates the output under the measured pilot process. Changing teacher, family mixture, filtering thresholds, or generation scale can invalidate the pilot rates.
+
+In a constructed pilot with 10,000 requests, 90% parseable completion, 60% verification acceptance, 80% final retention, and 500 loss-bearing tokens per retained record, expected retained count is
+
+$$
+10{,}000\times0.9\times0.6\times0.8=4{,}320,
+$$
+
+and expected retained volume is 2,160,000 training tokens. The 5,680 other attempts still incurred some generation, checking, or review cost. Counting only admitted examples understates the production budget.
+
+Suppose generation costs an illustrative 0.002 dollars per planned request and verification costs 0.001 dollars per parseable candidate. Total expected cost is $20+9=29$ dollars, before human review and infrastructure. Cost per retained record is approximately $29/4{,}320=0.00671$ dollars; cost per million retained tokens is approximately $29/2.16=13.43$ dollars. These are teaching numbers, not provider prices.
+
+If deduplication retention falls from 80% to 40% as generation repeats familiar families, the same production cost yields half as many retained tokens. Cost per retained unit doubles. This is one reason apparent generation throughput does not predict useful scaling.
+
+Estimate yield within source, language, and difficulty strata when rates differ materially. A globally cheap teacher may be expensive for the rare family that matters most. Include uncertainty and pilot sample sizes, especially when acceptance is low. An estimate based on two accepted examples cannot support a precise large-scale budget claim.
+
+Human auditing also has a cost. Sample both admitted and rejected material, and weight findings back to the relevant populations when estimating aggregate error rates. A convenience sample of the most polished outputs is a demonstration, not a corpus audit.
+
+## A complete generated-data receipt
+
+A receipt connects the final record to its source, generation attempt, checks, and admission decision. The following compact example describes a synthetic response grounded in an approved document; it does not claim that every field in the record has the same origin.
+
+```json
+{
+  "record_id": "syn-0042",
+  "family_id": "retry-timeout-v1",
+  "seed_id": "seed-017",
+  "parent_ids": ["doc-api-v2-section-8"],
+  "split": "train",
+  "origin": {"question": "generated", "answer": "generated"},
+  "source_snapshot": "approved-docs-v2",
+  "teacher": "teacher-checkpoint-digest",
+  "prompt_version": "two-constraints-v3",
+  "attempt_slot": 2,
+  "sampling": {"temperature": 0.7, "max_tokens": 1200},
+  "request_digest": "sha256:request-bytes",
+  "response_digest": "sha256:response-bytes",
+  "checks": [{"version": "timeout-check-v2", "result": "pass"}],
+  "selection": {"version": "family-cap-v1", "decision": "admit"},
+  "generation_depth": 1,
+  "loss_tokens": 487
+}
 ```
 
-Every record should retain the seed, generator checkpoint, prompt template, decoding parameters, verifier and judge versions, selection score, transformation history, and license status. Without this lineage, the dataset cannot be regenerated, compared, or removed.
+Keep the actual request, response, and evidence artifacts reachable through these identifiers. A hash without accessible bytes identifies a missing object precisely, but does not make the release reproducible. Document which artifacts can be redistributed and which require restricted access.
 
-## Five different synthetic objects
+Generation depth counts successive generated ancestors under a declared convention. A response generated directly from a human-authored seed can have depth one; a new task generated from that response can have depth two. Different branches can have different depths, so a graph may require storing more than a single maximum depth to answer detailed ancestry questions.
 
-- **Tasks:** paraphrases, counterexamples, compositional variants, or new difficulty levels.
-- **Responses:** demonstrations for SFT or candidate solutions for later selection.
-- **Critiques and revisions:** localized error feedback and corrected attempts.
-- **Preferences:** ranked candidates for preference optimization.
-- **Trajectories:** actions and observations collected inside an environment.
+Rights and permitted use belong to the source and generation contract. An output should not automatically lose its source restrictions simply because a model rewrote it. Record permissions and access constraints as metadata needed for the intended training and release workflow. Resolve concrete uncertainties before admission instead of treating the teacher as a mechanism for erasing provenance.
 
-[Self-Instruct](https://aclanthology.org/2023.acl-long.754/) [@wang2023selfinstruct] demonstrates bootstrapping instruction data from a model with filtering. The idea scales, but so do correlated errors and repeated templates.
+## Recursive training and external grounding
 
-## Verification is a selection model
+A recursive loop trains a model on outputs influenced by earlier models, then uses the new model to generate more training material. Such loops can improve a targeted skill when selection adds reliable information. They can also amplify errors, narrow support, and lose rare behaviors.
 
-Executable tests and symbolic checkers give strong evidence for some tasks. Model judges cover open-ended outputs but inherit positional, stylistic, and self-preference biases. Human review is expensive but can reveal correlated failures invisible to both generator and judge.
+The [model-collapse study](https://doi.org/10.1038/s41586-024-07566-y) [@shumailov2024collapse] analyzed and demonstrated degradation under recursive generated-data training settings. Its implications depend on the replacement process, modeling assumptions, and available original data. It does not establish that every use of generated text causes inevitable collapse.
 
-A strict filter can increase correctness while deleting rare strategies. Measure at least:
+The [study of accumulating real and synthetic data](https://arxiv.org/abs/2404.01413) [@gerstgrasser2024accumulating] found that retaining accumulated data could avoid collapse in the settings it examined, contrasting with replacement. Together, these studies make data retention and mixture design experimental variables rather than reasons to accept or reject all synthetic data categorically.
 
-```text
-verified precision | unique task families | semantic coverage
-difficulty profile | teacher agreement | downstream gain per training token
+A small probability example explains one risk. Suppose a rare behavior has probability 0.01 in a source distribution. A generated sample of 100 independent records omits it with probability $0.99^{100}\approx0.366$. If the next model is trained only on that sample, the behavior may receive no direct supervision. Repeating finite-sample replacement can systematically lose parts of the tail even while common examples remain fluent.
+
+Real systems are more complicated than this toy process. Models generalize, pretraining remains in their parameters, selection is nonuniform, and external tools can introduce new observations. The example identifies a mechanism to audit: whether rare families persist in the material that actually receives training weight.
+
+Preserve an independent anchor set of human-reviewed, observed, or formally grounded records. “Independent” concerns the source of correctness, not simply whether a human clicked approve. A person accepting a generated answer without checking its basis does not add the same evidence as an independently derived solution.
+
+Track family coverage, error types, output diversity, calibration, and rare-slice performance across generations. If overall accuracy improves while a minority slice disappears, the mean conceals a real tradeoff. Keep evaluation data externally grounded and protected from the loop so the metric does not drift toward the generator's own preferences.
+
+## A published synthesis pipeline as a case study
+
+[OpenMathInstruct-2](https://arxiv.org/abs/2410.01560) [@toshniwal2024openmathinstruct2] provides a concrete example of large-scale mathematical instruction synthesis. Its generation process uses existing mathematical questions as seeds, generates related questions and candidate solutions, and applies selection before student training. The relevant design questions are seed coverage, teacher behavior, answer selection, contamination controls, and downstream evidence.
+
+Use a paper like this as a reproducibility exercise. Draw the chain from seed source to generated task, from task to candidate solutions, and from solutions to retained examples. Identify which stage adds new content and which stage checks it. Then ask what the student experiments hold fixed when data size changes.
+
+If larger datasets also use a stronger teacher or a different filter, a scale comparison is confounded. If all scales repeat the same seed families, the number of records and the number of independent problems grow differently. If the selection label is based on agreement, revisit the correlated-error issue. These questions make the result interpretable without dismissing the engineering achievement.
+
+For our assistant, the analogous pipeline should begin with approved documentation and measured failure families. Its checks might combine exact calculations, document support, interface validity, and reviewed answerability. A mathematical answer-consensus filter cannot simply be copied into an open-ended documentation task and expected to establish correctness.
+
+## Design the downstream experiment before generation
+
+Generated data earns its training budget through an experiment. Start from one checkpoint and define a baseline using the independently grounded data already available. Then compare a small set of conditions that isolate useful questions.
+
+| Condition | Training material | Question answered |
+|---|---|---|
+| Grounded baseline | Existing approved data | What is already achievable? |
+| Unfiltered mixture | Baseline plus raw generated candidates | What does generation alone contribute? |
+| Verified mixture | Baseline plus checked candidates | What does checking contribute? |
+| Coverage-selected mixture | Checked candidates with family controls | What does distribution design contribute? |
+
+Not every project can afford all four conditions. Prioritize the comparison that answers the most consequential uncertainty. If correctness filtering is untested, compare raw and checked candidates. If many accepted examples are duplicates, compare count-matched or token-matched data with and without family controls.
+
+Hold loss-bearing training tokens fixed when asking whether one dataset is more useful per token. Hold optimizer updates, batch semantics, and schedules consistent enough to make the comparison meaningful. If one condition repeats a smaller corpus more often, report the repetition and independent family count. Equal token budgets do not imply equal diversity.
+
+A separate end-to-end budget comparison should include teacher generation, verification, human review, and student training. A superior student produced through an enormous teacher budget answers a different economic question from a modest improvement obtained cheaply. Both can be worth studying, but their resource claims should remain distinct.
+
+Freeze evaluation inference budgets. A model that answers correctly only after many extra samples may have a useful capability, but its deployment cost differs from a single-attempt improvement. Evaluate the same source families, languages, task types, answerability cases, and tool-failure scenarios across all conditions.
+
+When reporting uncertainty, resample independent task families if multiple evaluation records share ancestry. Repeating the same generated template many times should not produce artificially narrow intervals. Run more than one student-training seed when feasible, and distinguish variation from model training from variation in the evaluated task sample.
+
+## Laboratory: a miniature generated-data factory
+
+This laboratory implements planning, generation metadata, exact checking, protected-family exclusion, deduplication, and release accounting on a deterministic fixture. It deliberately includes correct examples, incorrect examples, an exact duplicate, and a descendant of a protected family. No model access is required; fixed candidate outputs stand in for teacher responses so every admission decision is inspectable.
+
+Save the following as `synthetic_factory.py` and run `python synthetic_factory.py` with Python 3.10 or later. The fixture uses ceiling division tasks from the previous lecture. It never executes arbitrary generated code.
+
+```python
+import hashlib
+import json
+from collections import Counter
+
+seeds = {
+    "s1": {"family": "rounding-train", "split": "train", "a": 5, "b": 3},
+    "s2": {"family": "zero-train", "split": "train", "a": 0, "b": 4},
+    "s3": {"family": "rounding-test", "split": "test", "a": 8, "b": 3},
+}
+planned = [
+    {"id": "c1", "seed": "s1", "answer": 2, "tokens": 50},
+    {"id": "c2", "seed": "s1", "answer": 1, "tokens": 40},
+    {"id": "c3", "seed": "s1", "answer": 2, "tokens": 50},
+    {"id": "c4", "seed": "s2", "answer": 0, "tokens": 30},
+    {"id": "c5", "seed": "s2", "answer": 1, "tokens": 35},
+    {"id": "c6", "seed": "s3", "answer": 3, "tokens": 60},
+]
+
+def digest(value):
+    raw = json.dumps(value, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+def verify(seed, answer):
+    # Exact integer checker for this declared input domain.
+    return type(answer) is int and answer == (seed["a"] + seed["b"] - 1) // seed["b"]
+
+def build_release(candidates):
+    receipts, accepted, seen = [], [], set()
+    for candidate in candidates:
+        seed = seeds[candidate["seed"]]
+        key = digest({"a": seed["a"], "b": seed["b"],
+                      "answer": candidate["answer"]})
+        if seed["split"] != "train":
+            reason = "protected_family"
+        elif not verify(seed, candidate["answer"]):
+            reason = "wrong_answer"
+        elif key in seen:
+            reason = "duplicate"
+        else:
+            reason = "admit"
+            seen.add(key)
+            accepted.append(candidate)
+        receipts.append({"id": candidate["id"], "seed": candidate["seed"],
+                         "family": seed["family"], "decision": reason,
+                         "teacher": "fixture-v1", "verifier": "ceil-v1",
+                         "content_digest": key})
+    return accepted, receipts
+
+accepted, receipts = build_release(planned)
+assert [c["id"] for c in accepted] == ["c1", "c4"]
+assert build_release(planned) == (accepted, receipts)
+assert not verify(seeds["s1"], True)
+assert not verify(seeds["s1"], "2")
+counts = Counter(r["decision"] for r in receipts)
+generated_tokens = sum(c["tokens"] for c in planned)
+retained_tokens = sum(c["tokens"] for c in accepted)
+print("accepted:", [c["id"] for c in accepted])
+print("decisions:", dict(sorted(counts.items())))
+print("tokens:", generated_tokens, "generated;", retained_tokens, "retained")
+print("family count:", len({r["family"] for r in receipts if r["decision"] == "admit"}))
+print("all checks passed")
 ```
 
-## Scaling without replacing the source distribution
+The expected output is:
 
-[OpenMathInstruct-2](https://arxiv.org/abs/2410.01560) [@toshniwal2024openmathinstruct2] provides a useful case study in large-scale mathematical SFT synthesis. Its relevant design axes include question source, teacher, solution format, correctness filtering, and dataset scale.
+```text
+accepted: ['c1', 'c4']
+decisions: {'admit': 2, 'duplicate': 1, 'protected_family': 1, 'wrong_answer': 2}
+tokens: 265 generated; 80 retained
+family count: 2
+all checks passed
+```
 
-[Model collapse under recursive generated-data training](https://doi.org/10.1038/s41586-024-07566-y) [@shumailov2024collapse] shows why generated data should not silently replace the external distribution across generations. Preserve real or independently grounded data, record generation depth, and evaluate low-frequency behavior rather than only the mean.
+The duplicate costs tokens even though it adds nothing to the release. The protected-family candidate is correct but inadmissible for training. The wrong answers remain represented in receipts. These distinctions are exactly what a single accepted-record count would hide.
 
-## Studio: two teachers, one budget
+The pipeline checks protection before answer correctness. That prevents the correctness of a held-out descendant from influencing whether it enters training. In production, both the order and the reason precedence should be documented. A record can violate more than one rule; retain multiple diagnostic flags if those intersections matter to the audit.
 
-Generate the same target number of candidate tasks or solutions with two teachers. Apply identical verification, deduplication, and difficulty sampling. Train with the same number of tokens and optimizer updates. Compare a real-only baseline, each synthetic mixture, and—if compute permits—an unfiltered synthetic condition.
+The fixture's duplicate key includes the task parameters and answer. A real pipeline needs more: prompt equivalence, source ancestry, multilingual variants, and answer semantics. Two different strings can still be duplicate training experiences. Conversely, the same answer value on two different tasks is not by itself a duplicate.
 
-The deliverable is a synthetic-data card, a lineage sample, downstream confidence intervals, and inspected examples from four cells: accepted-correct, accepted-wrong, rejected-correct, and near-duplicate.
+The checker rejects Python's `True` even though `True == 1` because a Boolean is not a valid integer answer under this schema. Small type details can create reward or filtering loopholes. Test empty fields, missing values, extra answer candidates, and malformed units before scaling generation.
+
+For the assignment, add a second teacher fixture with different candidate errors and lengths. Compare accepted precision, family coverage, generated tokens, retained tokens, and cost under the same request budget. Then impose a per-family cap and inspect how the retained distribution changes. Keep the raw candidate files identical so the effect of selection can be isolated.
+
+The optional model extension replaces the fixture candidate list with outputs from an actual teacher using a pinned prompt and bounded budget. Generate only from training families, retain raw responses, and run the same admission tests. Do not use the final evaluation questions as generation seeds. The deliverable should make it possible to reconstruct why every admitted example belongs in the release.
+
+## A failure investigation from end to end
+
+Suppose the first student improves on unit conversions but becomes less reliable at requesting missing information. Trace the behavior back through the pipeline. Did the seed inventory include clarification tasks? Did the prompt require a complete answer even when evidence was insufficient? Did the checker reject answers that asked a question? Did token-based sampling give long complete answers much more exposure?
+
+Each possibility corresponds to a different intervention. Add missing seed families if coverage is absent. Change the generation contract if the teacher is forced to fabricate. Repair the selection rubric if valid clarification responses are being rejected. Adjust training weights if the admitted corpus is balanced by records but imbalanced by target tokens.
+
+Now suppose rare-language performance declines while the global score rises. Compare native, translated, and generated examples; inspect terminology and acceptance rates; and measure token exposure rather than record counts alone. A teacher that produces longer responses in one language can change the effective mixture even under equal record quotas.
+
+Finally, suppose a second generation looks cleaner but transfers less well. Inspect family concentration and generation depth. The new teacher may be reproducing the previous corpus's favorite patterns while discarding unusual valid cases. Restore independent source coverage, vary task construction, and test whether the improvement survives an externally grounded evaluation.
+
+This investigation is possible only because the release preserved the chain from source to generated record to selection to training exposure. Synthetic-data engineering succeeds when a gain or failure can be explained through that chain, rather than attributed vaguely to having more examples.
 
 ## What to remember
 
-1. Generation creates candidates; selection creates the training distribution.
-2. Correctness, novelty, diversity, and difficulty are separate variables.
-3. A verifier can introduce bias even when it improves precision.
-4. Recursive use requires generation-depth lineage and retained external grounding.
-5. Synthetic data earns its place through token-matched downstream evidence.
+1. Synthetic records contain fields with different origins; preserve the source of each important claim and label.
+2. Seed families and evaluation exclusions should be defined before generation, and descendants must inherit them.
+3. Sampling creates candidates, while verification and coverage selection define the retained distribution.
+4. Correctness, difficulty, novelty, diversity, and cost are separate quantities.
+5. Teacher agreement can preserve shared errors. Independent grounding must survive the generation loop.
+6. Count failed attempts, duplicates, verifier work, and human review when calculating useful yield.
+7. A generated-data release is complete when its lineage and decisions are inspectable and its downstream value has a credible experiment.
 
 ## References

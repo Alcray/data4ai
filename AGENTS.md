@@ -17,3 +17,11 @@
 - Preserve the user's intended topic and level while improving factual accuracy, organization, grammar, and pedagogy.
 - Default to a minimal presentation. Do not introduce a visual, card layout, animation, callout, or new design pattern unless the user requests it or it materially improves a difficult explanation.
 - Reuse established lecture formatting and components before creating new ones.
+
+## Skills
+
+- To write or rewrite a lecture, use `$create-lecture` and follow `.agents/skills/create-lecture/SKILL.md`.
+- To build or change a lecture's slides, use `$create-presentation` and follow `.agents/skills/create-presentation/SKILL.md`. A "presentation" is the in-browser deck, not a PowerPoint file.
+- Both skills are distilled from the author's review history; their `references/feedback-log.md` files hold the original comments.
+- Codex discovers these project skills through relative symlinks in `.agents/skills/` to the canonical folders in `.claude/skills/`. Keep the links and their target folders together when copying or checking out the project on a remote host; edit the canonical files so Claude Code and Codex share the same instructions, references, and scripts.
+- Example requests: `$create-lecture Rewrite Lecture 3 in the author's style` or `$create-presentation Update the slides for Lecture 3`.

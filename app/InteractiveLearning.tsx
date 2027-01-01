@@ -19,7 +19,7 @@ const lectureLabs: Record<number, LectureLab> = {
   2: {
     title: "Choose the test that earns the first training run",
     prompt:
-      "A new decoder-only implementation trains without crashing, but its generated Armenian text is incoherent. Which test has the highest diagnostic value before using more GPUs?",
+      "A new decoder-only implementation trains without crashing, but its generated text is incoherent. Which test has the highest diagnostic value before using more GPUs?",
     bestOption: 0,
     options: [
       {
@@ -40,34 +40,10 @@ const lectureLabs: Record<number, LectureLab> = {
     ],
     artifact: "A tested minimal Transformer with a tiny-data overfit and cache-equivalence report.",
   },
-  3: {
-    title: "Admit a source—or quarantine it",
-    prompt:
-      "A large Armenian news crawl has excellent language quality, but its terms do not grant redistribution or model-training rights. What belongs in corpus version 1?",
-    bestOption: 2,
-    options: [
-      {
-        label: "Use it because the pages are publicly accessible",
-        feedback:
-          "Public accessibility is not a license. This choice creates release and deletion risk that a quality score cannot resolve.",
-      },
-      {
-        label: "Use it but remove source URLs from the manifest",
-        feedback:
-          "Removing provenance makes later rights review and deletion harder; it does not change the underlying rights.",
-      },
-      {
-        label: "Quarantine it pending permission and train on cleared sources",
-        feedback:
-          "The source remains measurable without silently entering training. A later permission decision can promote a versioned snapshot.",
-      },
-    ],
-    artifact: "A source registry with rights, provenance, retention, and deletion fields.",
-  },
   4: {
     title: "Find the language your filter deletes",
     prompt:
-      "A quality classifier keeps 82% of Eastern Armenian documents but only 39% of a reviewed Western Armenian slice. Aggregate precision is high. What should the team do?",
+      "A quality classifier keeps 82% of documents in one language variety but only 39% of a reviewed second variety. Aggregate precision is high. What should the team do?",
     bestOption: 1,
     options: [
       {
@@ -81,17 +57,17 @@ const lectureLabs: Record<number, LectureLab> = {
           "Slice-specific error analysis can reveal script, orthography, or source artifacts and supports an explicit retention policy.",
       },
       {
-        label: "Remove the Western Armenian slice from evaluation",
+        label: "Remove the weaker language-variety slice from evaluation",
         feedback:
           "Deleting the measurement hides the failure while leaving the training distribution unchanged.",
       },
     ],
-    artifact: "A filter report with reviewed positive and negative slices by source and Armenian variety.",
+    artifact: "A filter report with reviewed positive and negative slices by source and language variety.",
   },
   5: {
     title: "Decontaminate beyond exact matches",
     prompt:
-      "No exact ArmBench question appears in the corpus, but many training documents contain translated questions with the same answer choices. What is the defensible conclusion?",
+      "No exact benchmark question appears in the corpus, but many training documents contain translated questions with the same answer choices. What is the defensible conclusion?",
     bestOption: 2,
     options: [
       {
@@ -115,7 +91,7 @@ const lectureLabs: Record<number, LectureLab> = {
   6: {
     title: "Choose a mixture with evidence, not appetite",
     prompt:
-      "The team has 2.4B candidate Armenian tokens and a 20B-token training budget. Which mixture decision is scientifically strongest?",
+      "The team has 2.4B candidate tokens in its target domain and a 20B-token training budget. Which mixture decision is scientifically strongest?",
     bestOption: 0,
     options: [
       {
@@ -124,7 +100,7 @@ const lectureLabs: Record<number, LectureLab> = {
           "Proxy runs can measure transfer, repetition, and interference before the expensive run. The winning mixture is selected by target and retention metrics.",
       },
       {
-        label: "Repeat Armenian data until it fills the entire budget",
+        label: "Repeat the target-domain data until it fills the entire budget",
         feedback:
           "Repetition may help at first, but uncontrolled epochs increase memorization and narrow coverage. The useful repetition rate is an empirical question.",
       },
@@ -139,7 +115,7 @@ const lectureLabs: Record<number, LectureLab> = {
   7: {
     title: "Treat tokenizer fertility as a resource cost",
     prompt:
-      "The inherited tokenizer uses 2.3 times as many tokens for Armenian as for comparable English sentences. What should happen before the main run?",
+      "The inherited tokenizer uses 2.3 times as many tokens for the selected lower-resource language as for comparable English sentences. What should happen before the main run?",
     bestOption: 1,
     options: [
       {
@@ -150,10 +126,10 @@ const lectureLabs: Record<number, LectureLab> = {
       {
         label: "Compare tokenizer adaptation against embedding transfer costs",
         feedback:
-          "A cohort model trained from scratch can choose a better joint vocabulary. Continued pretraining must weigh fertility gains against changed embeddings and compatibility.",
+          "A model trained from scratch can choose a better joint vocabulary. Continued pretraining must weigh fertility gains against changed embeddings and compatibility.",
       },
       {
-        label: "Transliterate Armenian into Latin characters",
+        label: "Transliterate the selected language into Latin characters",
         feedback:
           "Transliteration changes the user task, loses orthographic information, and does not establish that the resulting segmentation is better.",
       },
@@ -187,7 +163,7 @@ const lectureLabs: Record<number, LectureLab> = {
   9: {
     title: "Freeze the protocol before comparing checkpoints",
     prompt:
-      "The new checkpoint wins on Armenian multiple choice only after its prompt is translated differently. Can the team report a model improvement?",
+      "The new checkpoint wins on a target-language multiple-choice task only after its prompt is translated differently. Can the team report a model improvement?",
     bestOption: 2,
     options: [
       {
@@ -211,7 +187,7 @@ const lectureLabs: Record<number, LectureLab> = {
   10: {
     title: "Separate knowledge adaptation from instruction behavior",
     prompt:
-      "Continued pretraining lowers Armenian validation loss but makes the model worse at following bilingual instructions. Which experiment best identifies the repair?",
+      "Continued pretraining lowers target-domain validation loss but makes the model worse at following general instructions. Which experiment best identifies the repair?",
     bestOption: 1,
     options: [
       {
@@ -225,7 +201,7 @@ const lectureLabs: Record<number, LectureLab> = {
           "The factorial sequence distinguishes domain adaptation from behavior shaping and measures whether SFT restores instruction following.",
       },
       {
-        label: "Evaluate only Armenian perplexity",
+        label: "Evaluate only target-domain perplexity",
         feedback:
           "Perplexity measures the adapted distribution but cannot reveal instruction-format regressions.",
       },
@@ -235,7 +211,7 @@ const lectureLabs: Record<number, LectureLab> = {
   11: {
     title: "Remove length from the preference shortcut",
     prompt:
-      "Annotators choose the longer Armenian response 74% of the time, and the reward model strongly correlates with output length. What should happen next?",
+      "Annotators choose the longer response 74% of the time, and the reward model strongly correlates with output length. What should happen next?",
     bestOption: 0,
     options: [
       {
@@ -355,7 +331,7 @@ const lectureLabs: Record<number, LectureLab> = {
   16: {
     title: "Apply a release gate when the average looks good",
     prompt:
-      "The final model improves the average benchmark score but fails the predeclared memorization gate on rare Armenian passages. What is the release decision?",
+      "The final model improves the average benchmark score but fails the predeclared memorization gate on rare training passages. What is the release decision?",
     bestOption: 1,
     options: [
       {
@@ -390,7 +366,7 @@ export function InteractiveLearning({ lectureNumber }: { lectureNumber: number }
   return (
     <section className="interactive-learning" aria-labelledby={`lab-${lectureNumber}`}>
       <p className="interactive-learning-kicker">
-        Interactive checkpoint · shared Armenian model
+        Interactive checkpoint · cumulative project
       </p>
       <h2 id={`lab-${lectureNumber}`}>{lab.title}</h2>
       <p>{lab.prompt}</p>
